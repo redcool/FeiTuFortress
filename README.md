@@ -78,6 +78,6 @@ npx serve .
 
 ## 当前版本
 
-版本 `0.0.2.2`：
-- 已完成：通用模块库 `FTCommonTools` 扩充至 5 个独立模块（新增 `csv-binary-table`），全部游戏数值迁移为 **Excel 友好 UTF-8 BOM CSV → FTBT 二进制表（`data/bin/*.bin`）** 管线；接入横竖屏安全区适配、PC/手机统一浮动摇杆、停驻蓄力过载齐射 + 击毁缩减冷却、719 直升机 3D 撤离动画、三大战区与离线跨端打包脚本。
-- 待续（`0.0.3`）：真机实玩手感调校、更多战区与 BOSS 类型、OpenGame Studio 同步脚本及按需初始化 Tauri 2 / Capacitor 外层打包壳。
+版本 `0.0.3.0`：
+- 已完成：接入 `vendor/VfxKit.js` 战场 GPU 粒子与曳光特效系统（枪口焰、金橙机枪曳光束、重炮火球/黑烟/冲击波、轮胎尾尘、营救金光）、《僵尸围城》同款暗钢蓝风暴天光 + 要塞动态探照灯 + 随车暖黄照明 + 车底蓄力金环 + 敌军/拘押所头顶 3D 血条；Synty 10 个核心 GLB 贴图 1K JPEG 瘦身；Excel UTF-8 BOM CSV → FTBT 二进制数值表；`FTCommonTools` 全部 5 个通用模块接入。
+- 待续（`0.0.4`）：更多战区、Synty 角色骨骼动画替换、OpenGame Studio 同步脚本及 Tauri 2 / Capacitor 跨端打包壳。

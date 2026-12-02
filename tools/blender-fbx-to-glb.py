@@ -18,8 +18,10 @@ def clear_scene() -> None:
 
 
 def bind_atlas_texture_to_all_meshes(texture_path: Path) -> None:
-    """为导入的所有网格材质绑定 Synty 主图集贴图，避免导出后变成纯白无纹理模型。"""
+    """为导入的所有网格材质绑定 Synty 主图集贴图，并将 2K 贴图缩放至 1K 控制 GLB 体积。"""
     image = bpy.data.images.load(str(texture_path), check_existing=True)
+    if image.size[0] > 1024 or image.size[1] > 1024:
+        image.scale(1024, 1024)
     material = bpy.data.materials.new(name="SyntyAtlasMaterial")
     material.use_nodes = True
     node_tree = material.node_tree
@@ -97,6 +99,8 @@ def convert_single_asset(entry: dict) -> None:
         export_format="GLB",
         export_yup=True,
         export_apply=True,
+        export_image_format="JPEG",
+        export_image_quality=82,
     )
 
 

@@ -23,15 +23,15 @@ export class MeshFactory {
     this.materials = {
       wastelandGround: createSurfaceMaterial({
         pattern: SurfacePattern.CONCRETE,
-        color: '#6b6257',
-        jointColor: '#4e463d',
+        color: '#4e4c49',
+        jointColor: '#363532',
         roughness: [0.85, 0.96],
         repeat: [12, 32],
       }),
       crackedRoad: createSurfaceMaterial({
         pattern: SurfacePattern.BLOCKWORK,
-        color: '#484a4f',
-        jointColor: '#2f3136',
+        color: '#30343b',
+        jointColor: '#1f2228',
         roughness: [0.82, 0.94],
         repeat: [2, 26],
       }),

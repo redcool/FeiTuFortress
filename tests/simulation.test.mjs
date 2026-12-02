@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GameOrchestrator } from '../src/core/GameOrchestrator.js';
+import { BattlefieldEffects } from '../src/render/BattlefieldEffects.js';
 import { MeshFactory } from '../src/render/MeshFactory.js';
 import { VEHICLE_CATALOG } from '../src/generated/VehicleCatalog.js';
 import { createFillLight, createSkyGradient, createSunLight } from '../vendor/VisualKit.js';
@@ -269,4 +270,42 @@ test('冷却策略机制与第三战区：停驻蓄力触发过载重炮、击�
   }
   assert.equal(pad.chopperActive, true);
   assert.ok(pad.chopperAltitude < initialAltitude - 5.0, '载客靠近撤离坪时 719 直升机应下降悬停');
+});
+
+test('战场 3D 粒子与曳光特效系统：各类战斗与营救事件均能无错触发并步进更新', () => {
+  const orchestrator = new GameOrchestrator({ silentLogs: true });
+  orchestrator.startMission();
+  const effects = new BattlefieldEffects();
+
+  orchestrator.missionState.vehicle.lockedMachineGunTarget = {
+    positionX: 0,
+    positionZ: -20,
+  };
+  effects.handleDomainEvent(
+    { kind: 'machine_gun_fired', positionX: 0, positionZ: -8 },
+    orchestrator.missionState,
+  );
+  effects.handleDomainEvent(
+    { kind: 'explosive_fired', positionX: 0, positionZ: -8, overcharged: true },
+    orchestrator.missionState,
+  );
+  effects.handleDomainEvent(
+    { kind: 'explosion', positionX: 0, positionZ: -16, radius: 5.0 },
+    orchestrator.missionState,
+  );
+  effects.handleDomainEvent(
+    { kind: 'prison_destroyed', positionX: -12, positionZ: -38 },
+    orchestrator.missionState,
+  );
+  effects.handleDomainEvent(
+    { kind: 'survivor_extracted', positionX: 0, positionZ: -68, isCaptain: true },
+    orchestrator.missionState,
+  );
+
+  orchestrator.missionState.vehicle.velocityZ = -10;
+  effects.updateEffects(orchestrator.missionState, 0.016, null);
+
+  const diagnostics = effects.getDiagnostics();
+  assert.ok(diagnostics.systems.length >= 6, '应注册全部核心粒子系统');
+  assert.ok(diagnostics.beams.machineGunTracer, '应注册机枪曳光光束系统');
 });

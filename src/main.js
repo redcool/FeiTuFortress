@@ -107,7 +107,7 @@ function bootstrapApplication() {
   });
 
   orchestrator.subscribeEvent(domainEvent => {
-    sceneRenderer.handleDomainEvent(domainEvent);
+    sceneRenderer.handleDomainEvent(domainEvent, orchestrator.missionState);
     audioSynthesizer.handleDomainEvent(domainEvent);
   });
 

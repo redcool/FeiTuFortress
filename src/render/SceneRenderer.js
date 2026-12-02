@@ -9,7 +9,8 @@ import {
   createSkyGradient,
   createSunLight,
 } from '../../vendor/VisualKit.js';
-import { CAMERA_SETTINGS } from '../generated/GameTuning.js';
+import { CAMERA_SETTINGS, WEAPON_RULES } from '../generated/GameTuning.js';
+import { BattlefieldEffects } from './BattlefieldEffects.js';
 import { ExternalModelLibrary } from './ExternalModelLibrary.js';
 import { MeshFactory } from './MeshFactory.js';
 
@@ -32,23 +33,40 @@ export class SceneRenderer {
     this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog('#878d92', 42, 118);
+    // 锚定《僵尸围城》暗钢蓝风暴氛围，让枪口焰、爆炸火光与霓虹警戒灯对比极强。
+    this.scene.fog = new THREE.Fog('#2d3947', 46, 126);
 
     this.camera = new THREE.PerspectiveCamera(CAMERA_SETTINGS.fieldOfView, 16 / 9, 0.5, 220);
     this.feedbackController = new FeedbackController({ intensity: 1.0 });
     this.externalModelLibrary = new ExternalModelLibrary();
     this.meshFactory = new MeshFactory(this.externalModelLibrary);
+    this.battlefieldEffects = new BattlefieldEffects();
 
     this.worldRoot = new THREE.Group();
     this.scene.add(this.worldRoot);
+    this.scene.add(this.battlefieldEffects.getContainer());
 
     this.isPortraitViewport = false;
     this.cameraFocusPoint = new THREE.Vector3(0, 0, -10);
+
+    // 玩家 719 载具随车暖黄照明灯：照亮暗蓝废墟路面与附近掩体。
+    this.vehicleWarmLight = new THREE.PointLight('#ffcf75', 6.5, 22, 1.5);
+    this.vehicleWarmLight.position.set(0, 4.2, -8);
+    this.scene.add(this.vehicleWarmLight);
+
+    // 玩家载具车底停驻蓄力光环：停稳充能时显现并转为耀眼金色。
+    this.bracingChargeRing = this.createTargetReticleMesh('#ffd166', 2.05, 2.38);
+    this.scene.add(this.bracingChargeRing);
 
     this.machineGunReticle = this.createTargetReticleMesh('#f2be49', 1.35, 1.65);
     this.explosiveReticle = this.createTargetReticleMesh('#ff4d4d', 1.9, 2.3);
     this.scene.add(this.machineGunReticle);
     this.scene.add(this.explosiveReticle);
+
+    /** @type {THREE.Group[]} */
+    this.fortressSearchlights = [];
+    /** @type {Map<string, { barGroup: THREE.Group, fillMesh: THREE.Mesh }>} */
+    this.entityHealthBars = new Map();
 
     /** @type {Record<string, any> | null} */
     this.playerVehicleBundle = null;
@@ -72,28 +90,28 @@ export class SceneRenderer {
   }
 
   /**
-   * 装配大寂灭后灰白天光、环境球光与定向阴影日光。
+   * 装配《僵尸围城》同款暗钢蓝风暴天光、冷色环境补光与锐利定向月光/穿透日光。
    * @returns {void}
    */
   setupLightingAndSky() {
     const skyDome = createSkyGradient({
-      zenith: '#5a636c',
-      horizon: '#9ba1a6',
-      ground: '#6d655b',
+      zenith: '#1c2836',
+      horizon: '#3c4d60',
+      ground: '#242930',
       radius: 170,
     });
     this.scene.add(skyDome);
 
     const fillLight = createFillLight({
-      skyColor: '#cfd6dc',
-      groundColor: '#594e45',
-      intensity: 1.35,
+      skyColor: '#9ab6d4',
+      groundColor: '#3a3532',
+      intensity: 1.45,
     });
     this.scene.add(fillLight);
 
     this.sunLight = createSunLight({
-      color: '#fff2dc',
-      intensity: 2.0,
+      color: '#dce9ff',
+      intensity: 2.15,
       position: { x: 26, y: 46, z: 22 },
       radius: 46,
       mapSize: 2048,
@@ -206,6 +224,8 @@ export class SceneRenderer {
     );
     this.worldRoot.add(this.playerVehicleBundle.rootGroup);
 
+    this.createFortressSearchlights(missionState.levelDefinition);
+
     this.cameraFocusPoint.set(
       missionState.vehicle.positionX,
       0,
@@ -215,17 +235,55 @@ export class SceneRenderer {
   }
 
   /**
-   * 根据领域事件触发镜头震动脉冲。
-   * @param {Record<string, any>} domainEvent - 领域事件。
+   * 在北端天启要塞两侧架设两道动态扫射探照灯光锥，还原《僵尸围城》据点压迫氛围。
+   * @param {Record<string, any>} levelDefinition - 关卡定义。
    * @returns {void}
    */
-  handleDomainEvent(domainEvent) {
+  createFortressSearchlights(levelDefinition) {
+    this.fortressSearchlights = [];
+    const beamGeometry = new THREE.ConeGeometry(5.2, 34, 16, 1, true);
+    beamGeometry.translate(0, -17, 0);
+    beamGeometry.rotateX(Math.PI * 0.5);
+    const beamMaterial = new THREE.MeshBasicMaterial({
+      color: '#8fd3ff',
+      transparent: true,
+      opacity: 0.13,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+
+    for (const sideSign of [-1, 1]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(
+        sideSign * (levelDefinition.width * 0.32),
+        6.5,
+        -levelDefinition.length + 1.5,
+      );
+      const beamMesh = new THREE.Mesh(beamGeometry, beamMaterial);
+      beamMesh.rotation.x = 0.22;
+      pivot.add(beamMesh);
+      this.worldRoot.add(pivot);
+      this.fortressSearchlights.push(pivot);
+    }
+  }
+
+  /**
+   * 根据领域事件触发镜头震动与 VfxKit 3D 粒子/曳光反馈。
+   * @param {Record<string, any>} domainEvent - 领域事件。
+   * @param {Record<string, any>} [missionState] - 当前战局状态。
+   * @returns {void}
+   */
+  handleDomainEvent(domainEvent, missionState = null) {
     if (domainEvent.kind === 'explosion') {
       this.feedbackController.trigger({ strength: 0.22, duration: 0.22, fovKick: 1.4 });
     } else if (domainEvent.kind === 'player_damaged') {
       this.feedbackController.trigger({ strength: 0.26, duration: 0.26, fovKick: 1.8 });
     } else if (domainEvent.kind === 'prison_destroyed') {
       this.feedbackController.trigger({ strength: 0.24, duration: 0.25, fovKick: 1.5 });
+    }
+    if (missionState) {
+      this.battlefieldEffects.handleDomainEvent(domainEvent, missionState);
     }
   }
 
@@ -240,12 +298,113 @@ export class SceneRenderer {
     this.syncTargetReticles(missionState);
     this.syncEnvironmentProps(missionState);
     this.syncEnemies(missionState);
+    this.syncWorldHealthBars(missionState);
     this.syncSurvivors(missionState);
     this.syncProjectiles(missionState);
     this.syncExplosions(missionState);
+    this.syncFortressSearchlights(missionState);
     this.syncCameraPosition(missionState, frameDeltaSeconds);
+    this.battlefieldEffects.updateEffects(missionState, frameDeltaSeconds, this.camera);
 
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * 更新北端要塞探照灯缓慢往复扫射角度。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @returns {void}
+   */
+  syncFortressSearchlights(missionState) {
+    this.fortressSearchlights.forEach((pivot, index) => {
+      const phaseOffset = index === 0 ? 0 : Math.PI;
+      pivot.rotation.y = Math.sin(missionState.elapsedSeconds * 0.75 + phaseOffset) * 0.52;
+    });
+  }
+
+  /**
+   * 在受损的非 BOSS 敌军与受损拘押所头顶显示精简 3D 血条，提升战场可读性。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @returns {void}
+   */
+  syncWorldHealthBars(missionState) {
+    const activeBarIds = new Set();
+
+    const updateSingleBar = (barId, positionX, positionY, positionZ, ratio, fillColorHex) => {
+      activeBarIds.add(barId);
+      let bundle = this.entityHealthBars.get(barId);
+      if (!bundle) {
+        bundle = this.createWorldHealthBarBundle(fillColorHex);
+        this.entityHealthBars.set(barId, bundle);
+        this.worldRoot.add(bundle.barGroup);
+      }
+      const clampedRatio = Math.max(0.02, Math.min(1, ratio));
+      bundle.barGroup.position.set(positionX, positionY, positionZ);
+      bundle.barGroup.quaternion.copy(this.camera.quaternion);
+      bundle.fillMesh.scale.x = clampedRatio;
+      bundle.fillMesh.position.x = -(1 - clampedRatio) * 1.1;
+    };
+
+    for (const enemy of missionState.enemies) {
+      if (
+        enemy.destroyed ||
+        enemy.behavior === 'fortress_boss' ||
+        enemy.hitPoints >= enemy.maximumHitPoints
+      ) {
+        continue;
+      }
+      updateSingleBar(
+        `enemy_${enemy.id}`,
+        enemy.positionX,
+        enemy.behavior === 'turret' ? 3.4 : 2.6,
+        enemy.positionZ,
+        enemy.hitPoints / enemy.maximumHitPoints,
+        '#ff5252',
+      );
+    }
+
+    for (const prisonCamp of missionState.prisonCamps) {
+      if (prisonCamp.destroyed || prisonCamp.hitPoints >= prisonCamp.maximumHitPoints) {
+        continue;
+      }
+      updateSingleBar(
+        `prison_${prisonCamp.id}`,
+        prisonCamp.positionX,
+        4.3,
+        prisonCamp.positionZ,
+        prisonCamp.hitPoints / prisonCamp.maximumHitPoints,
+        '#ffd166',
+      );
+    }
+
+    for (const [barId, bundle] of this.entityHealthBars.entries()) {
+      if (!activeBarIds.has(barId)) {
+        this.worldRoot.remove(bundle.barGroup);
+        this.entityHealthBars.delete(barId);
+      }
+    }
+  }
+
+  /**
+   * 构造单个头顶 3D 血条组（背景黑底 + 彩色前景条）。
+   * @param {string} fillColorHex - 血条前景颜色。
+   * @returns {{ barGroup: THREE.Group, fillMesh: THREE.Mesh }}
+   */
+  createWorldHealthBarBundle(fillColorHex) {
+    const barGroup = new THREE.Group();
+    const backgroundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.3, 0.28),
+      new THREE.MeshBasicMaterial({ color: '#101419', side: THREE.DoubleSide }),
+    );
+    barGroup.add(backgroundMesh);
+
+    const fillMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.2, 0.2),
+      new THREE.MeshBasicMaterial({ color: fillColorHex, side: THREE.DoubleSide }),
+    );
+    fillMesh.position.z = 0.01;
+    barGroup.add(fillMesh);
+
+    return { barGroup, fillMesh };
   }
 
   /**
@@ -325,6 +484,27 @@ export class SceneRenderer {
     const carriedCount = vehicle.carriedSurvivors.length;
     for (let index = 0; index < passengerDots.length; index += 1) {
       passengerDots[index].visible = index < carriedCount;
+    }
+
+    // 同步随车暖黄灯光与车底停驻蓄力光环。
+    this.vehicleWarmLight.position.set(vehicle.positionX, 4.4, vehicle.positionZ - 1.2);
+    const showBracingRing =
+      missionState.phase === 'playing' &&
+      (vehicle.isBracingStationary || vehicle.explosiveOvercharged);
+    this.bracingChargeRing.visible = showBracingRing;
+    if (showBracingRing) {
+      const chargeProgress = vehicle.explosiveOvercharged
+        ? 1.0
+        : Math.min(
+            1,
+            vehicle.stationarySeconds / WEAPON_RULES.cooldownTactics.stationaryOverchargeSeconds,
+          );
+      const ringScale = vehicle.explosiveOvercharged
+        ? 1.02 + Math.sin(missionState.elapsedSeconds * 12) * 0.06
+        : 1.28 - chargeProgress * 0.28;
+      this.bracingChargeRing.position.set(vehicle.positionX, 0.14, vehicle.positionZ);
+      this.bracingChargeRing.scale.set(ringScale, ringScale, 1);
+      this.bracingChargeRing.material.opacity = 0.35 + chargeProgress * 0.6;
     }
   }
 
@@ -552,6 +732,8 @@ export class SceneRenderer {
     this.survivorMeshes.clear();
     this.projectileMeshes.clear();
     this.explosionMeshes.clear();
+    this.entityHealthBars.clear();
+    this.fortressSearchlights = [];
     this.playerVehicleBundle = null;
   }
 }
