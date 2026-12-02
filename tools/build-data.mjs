@@ -208,6 +208,41 @@ async function buildEnemyCatalogModule() {
 }
 
 /**
+ * 构建 UpgradeCatalog.js（运行期解码 upgrades.bin）。
+ * @returns {Promise<{ count: number, bytes: number }>}
+ */
+async function buildUpgradeCatalogModule() {
+  const compiled = await compileTableToBinaryFile('upgrades');
+
+  const sourceCode = [
+    generatedBanner,
+    "import { decodeBase64ToBytes, decodeBinaryTable } from '../../vendor/FTCommonTools/csv-binary-table/BinaryTableCodec.js';",
+    '',
+    `export const UPGRADES_BINARY_BASE64 = ${JSON.stringify(compiled.base64Text)};`,
+    '',
+    'function decodeUpgradeCatalog() {',
+    '  const table = decodeBinaryTable(decodeBase64ToBytes(UPGRADES_BINARY_BASE64));',
+    '  return Object.freeze(table.rows);',
+    '}',
+    '',
+    'export const UPGRADE_CATALOG = decodeUpgradeCatalog();',
+    '',
+    '/**',
+    ' * 按编号查找局内战术强化卡片配置。',
+    ' * @param {string} upgradeId - 强化卡片编号。',
+    ' * @returns {Record<string, any> | null}',
+    ' */',
+    'export function findUpgradeById(upgradeId) {',
+    '  return UPGRADE_CATALOG.find(item => item.id === upgradeId) ?? null;',
+    '}',
+    '',
+  ].join('\n');
+
+  await writeFile(path.join(generatedDirectory, 'UpgradeCatalog.js'), sourceCode, 'utf8');
+  return { count: compiled.rowCount, bytes: compiled.binaryBytes.byteLength };
+}
+
+/**
  * 构建 LevelCatalog.js（关卡空间布局仍读取 levels.json）。
  * @returns {Promise<string[]>} 关卡名称列表。
  */
@@ -253,6 +288,7 @@ async function executeDataBuild() {
   const tuningInfo = await buildGameTuningModule();
   const vehicleInfo = await buildVehicleCatalogModule();
   const enemyInfo = await buildEnemyCatalogModule();
+  const upgradeInfo = await buildUpgradeCatalogModule();
   const levelNames = await buildLevelCatalogModule();
 
   process.stdout.write(`CSV → 二进制数值表构建完成（版本 ${tuningInfo.version}）\n`);
@@ -260,6 +296,7 @@ async function executeDataBuild() {
   process.stdout.write(`- data/bin/explosive_levels.bin：${tuningInfo.explosiveBytes} 字节\n`);
   process.stdout.write(`- data/bin/vehicles.bin：${vehicleInfo.count} 款载具（${vehicleInfo.bytes} 字节）\n`);
   process.stdout.write(`- data/bin/enemies.bin：${enemyInfo.count} 种敌军（${enemyInfo.bytes} 字节）\n`);
+  process.stdout.write(`- data/bin/upgrades.bin：${upgradeInfo.count} 张强化卡（${upgradeInfo.bytes} 字节）\n`);
   process.stdout.write(`- 战区关卡：${levelNames.join('、')}\n`);
 }
 

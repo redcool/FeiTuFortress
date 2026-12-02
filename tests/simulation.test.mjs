@@ -1,13 +1,16 @@
 /**
- * 《废土要塞》核心模拟逻辑单元测试（v0.0.1.1：纯驾驶 + 双武器自动索敌冷却射击）。
- * 原因：验证编排器、纯移动驾驶、双武器自动索敌与冷却节拍、营救撤离闭环、BOSS 胜负及 3D 模型构建。
+ * 《废土要塞》核心模拟逻辑单元测试（v0.0.4.0：纯驾驶 + 双武器自动索敌 + 三选一战术强化 + 5 战区）。
+ * 原因：验证编排器、纯移动驾驶、双武器自动索敌与冷却节拍、营救撤离闭环、三选一强化、5 战区加载、战绩持久化与 3D 模型构建。
  * 用法：node --test tests/simulation.test.mjs
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GameOrchestrator } from '../src/core/GameOrchestrator.js';
+import { ProgressStorage } from '../src/core/ProgressStorage.js';
 import { BattlefieldEffects } from '../src/render/BattlefieldEffects.js';
 import { MeshFactory } from '../src/render/MeshFactory.js';
+import { LEVEL_COUNT } from '../src/generated/LevelCatalog.js';
+import { UPGRADE_CATALOG } from '../src/generated/UpgradeCatalog.js';
 import { VEHICLE_CATALOG } from '../src/generated/VehicleCatalog.js';
 import { createFillLight, createSkyGradient, createSunLight } from '../vendor/VisualKit.js';
 
@@ -308,4 +311,115 @@ test('战场 3D 粒子与曳光特效系统：各类战斗与营救事件均能�
   const diagnostics = effects.getDiagnostics();
   assert.ok(diagnostics.systems.length >= 6, '应注册全部核心粒子系统');
   assert.ok(diagnostics.beams.machineGunTracer, '应注册机枪曳光光束系统');
+});
+
+test('战局内三选一战术强化：交付 3 名幸存者触发空投，联装机枪实现双发齐射，复合装甲提升上限', () => {
+  assert.equal(UPGRADE_CATALOG.length, 6, 'upgrades.csv 应编译出 6 张战术强化卡');
+  const orchestrator = new GameOrchestrator({ silentLogs: true });
+  orchestrator.startMission();
+
+  // 屏蔽全部敌军，专测营救 3 名幸存者触发三选一空投。
+  for (const enemy of orchestrator.missionState.enemies) {
+    enemy.destroyed = true;
+  }
+
+  const vehicle = orchestrator.missionState.vehicle;
+  const firstPad = orchestrator.missionState.extractionPads[0];
+  vehicle.positionX = firstPad.positionX;
+  vehicle.positionZ = firstPad.positionZ;
+  vehicle.carriedSurvivors.push(
+    { id: 101, isCaptain: false },
+    { id: 102, isCaptain: false },
+    { id: 103, isCaptain: false },
+  );
+
+  for (let stepIndex = 0; stepIndex < 80; stepIndex += 1) {
+    orchestrator.stepSimulation(createDriveInput(), 0.02);
+  }
+
+  assert.equal(
+    orchestrator.missionState.phase,
+    'choosing_upgrade',
+    '交付满 3 名幸存者应暂停战局并进入三选一战术空投阶段',
+  );
+  assert.equal(
+    orchestrator.missionState.pendingUpgradeChoices.length,
+    3,
+    '战术空投面板应提供 3 张互不重复的候选强化卡',
+  );
+
+  // 直接验证选择“联装重机枪”并恢复战斗，然后校验一次齐射发出 2 发平行机枪弹。
+  const appliedTwinGun = orchestrator.chooseTacticalUpgrade('twin_machine_gun');
+  assert.equal(appliedTwinGun, true);
+  assert.equal(orchestrator.missionState.phase, 'playing');
+  assert.equal(vehicle.tacticalModifiers.machineGunProjectileCount, 2);
+
+  const testTarget = orchestrator.missionState.enemies[0];
+  testTarget.destroyed = false;
+  testTarget.hitPoints = 200;
+  testTarget.positionX = vehicle.positionX;
+  testTarget.positionZ = vehicle.positionZ - 10;
+  orchestrator.missionState.projectiles.length = 0;
+  vehicle.machineGunCooldownRemainingSeconds = 0;
+  vehicle.explosiveCooldownRemainingSeconds = 9.0;
+
+  orchestrator.stepSimulation(createDriveInput(), 0.02);
+  const machineGunBullets = orchestrator.missionState.projectiles.filter(
+    projectile => projectile.faction === 'player' && projectile.kind === 'machine_gun',
+  );
+  assert.equal(machineGunBullets.length, 2, '装备 1 层联装重机枪后单次开火应射出 2 发平行曳光弹');
+
+  // 验证选择“719 复合应急装甲”提升最大装甲并回复血量（+35 上限，+45 现场抢修）。
+  const previousMaximumHitPoints = vehicle.maximumHitPoints;
+  vehicle.hitPoints = 50;
+  orchestrator.missionState.phase = 'choosing_upgrade';
+  const appliedArmor = orchestrator.chooseTacticalUpgrade('composite_armor_plate');
+  assert.equal(appliedArmor, true);
+  assert.equal(vehicle.maximumHitPoints, previousMaximumHitPoints + 35);
+  assert.equal(vehicle.hitPoints, 95);
+});
+
+test('第四与第五战区加载及战绩持久化：平川地铁枢纽与长安钢铁外环可完整装配，战绩单调保存', () => {
+  assert.equal(LEVEL_COUNT, 5, '正式战区总数应扩展至 5 关');
+  const meshFactory = new MeshFactory();
+
+  for (const [levelIndex, expectedId] of [
+    [3, 'pingchuan_metro_hub'],
+    [4, 'changan_steel_ring'],
+  ]) {
+    const orchestrator = new GameOrchestrator({
+      silentLogs: true,
+      initialLevelIndex: levelIndex,
+    });
+    const missionState = orchestrator.missionState;
+    assert.equal(missionState.levelDefinition.id, expectedId);
+    assert.ok(missionState.prisonCamps.length >= 4, `${expectedId} 应包含至少 4 座拘押所`);
+    assert.ok(
+      missionState.enemies.some(enemy => enemy.behavior === 'fortress_boss'),
+      `${expectedId} 应包含关底 BOSS`,
+    );
+    const terrainGroup = meshFactory.createBattlefieldTerrain(missionState.levelDefinition);
+    assert.ok(terrainGroup.children.length > 5, `${expectedId} 地形网格应无错装配`);
+  }
+
+  const storage = new ProgressStorage();
+  const afterVictory = storage.recordMissionResult({
+    score: 2450,
+    levelId: 'qingyan_blockade',
+    victory: true,
+  });
+  assert.equal(afterVictory.bestScore, 2450);
+  assert.ok(afterVictory.clearedLevelIds.includes('qingyan_blockade'));
+
+  const afterLowerDefeat = storage.recordMissionResult({
+    score: 900,
+    levelId: 'pingchuan_metro_hub',
+    victory: false,
+  });
+  assert.equal(afterLowerDefeat.bestScore, 2450, '较低分战败不应覆盖最高战功纪录');
+  assert.equal(
+    afterLowerDefeat.clearedLevelIds.includes('pingchuan_metro_hub'),
+    false,
+    '战败战区不应记入已解放战区清单',
+  );
 });

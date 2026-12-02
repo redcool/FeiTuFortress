@@ -14,6 +14,7 @@
     <div class="hud-brand">
       <span class="hud-tag">719 外勤突击队 · 大寂灭后第 50 年</span>
       <strong id="hud-level-title">第一战区：青岩封锁线</strong>
+      <small id="hud-best-score" class="hud-best-score">最高纪录 00000</small>
     </div>
 
     <div class="hud-metrics">
@@ -69,9 +70,23 @@
     <span>P 暂停 · R 重开</span>
   </footer>
 
+  <aside class="minimap-shell" aria-label="战区战术雷达">
+    <span class="minimap-label">战区雷达</span>
+    <canvas id="tactical-minimap" width="96" height="176"></canvas>
+  </aside>
+
   <div id="floating-joystick" class="floating-joystick" hidden aria-hidden="true">
     <div id="floating-joystick-knob" class="floating-joystick-knob"></div>
   </div>
+
+  <section id="upgrade-overlay" class="upgrade-overlay" hidden aria-label="719 战术空投三选一">
+    <div class="upgrade-modal">
+      <p class="overlay-eyebrow">719 撤离补给空投 · 三选一战术强化</p>
+      <h2>选择一项战场改装</h2>
+      <p class="overlay-description">点击卡片或按数字键 1 / 2 / 3 立即装配并恢复突击。</p>
+      <div id="upgrade-card-list" class="upgrade-card-list"></div>
+    </div>
+  </section>
 
   <section id="mission-overlay" class="mission-overlay" aria-label="任务整备与战况面板">
     <div class="overlay-card">

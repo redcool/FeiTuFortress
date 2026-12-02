@@ -278,15 +278,15 @@ export class MeshFactory {
    * @returns {THREE.Object3D} 障碍物网格或组。
    */
   createObstacleMesh(obstacle) {
-    const externalBarricade = this.externalModelLibrary?.cloneModel('obstacle_barricade');
-    if (externalBarricade && obstacle.kind === 'ruin_wall') {
+    const modelKey = obstacle.kind === 'steel_bunker' ? 'obstacle_bunker' : 'obstacle_barricade';
+    const externalObstacle = this.externalModelLibrary?.cloneModel(modelKey);
+    if (externalObstacle) {
       const group = new THREE.Group();
-      const segmentCount = Math.max(1, Math.round(obstacle.width / 3.8));
+      const segmentWidth = obstacle.kind === 'steel_bunker' ? 4.4 : 3.8;
+      const segmentCount = Math.max(1, Math.round(obstacle.width / segmentWidth));
       for (let index = 0; index < segmentCount; index += 1) {
         const piece =
-          index === 0
-            ? externalBarricade
-            : this.externalModelLibrary.cloneModel('obstacle_barricade');
+          index === 0 ? externalObstacle : this.externalModelLibrary.cloneModel(modelKey);
         const offsetX =
           segmentCount === 1
             ? 0
@@ -554,49 +554,58 @@ export class MeshFactory {
     const group = new THREE.Group();
 
     if (enemy.enemyTypeId === 'steel_fang_hound') {
-      const body = createRoundedBox({
-        width: 1.0,
-        height: 0.72,
-        depth: 1.75,
-        radius: 0.12,
-        material: this.materials.apocalypseArmor,
-      });
-      body.position.y = 0.58;
-      body.castShadow = true;
-      group.add(body);
-
+      const externalHound = this.externalModelLibrary?.cloneModel('enemy_hound');
+      if (externalHound) {
+        group.add(externalHound);
+      } else {
+        const body = createRoundedBox({
+          width: 1.0,
+          height: 0.72,
+          depth: 1.75,
+          radius: 0.12,
+          material: this.materials.apocalypseArmor,
+        });
+        body.position.y = 0.58;
+        body.castShadow = true;
+        group.add(body);
+      }
       const sensorEye = new THREE.Mesh(
         new THREE.BoxGeometry(0.55, 0.2, 0.16),
         this.materials.threatCrimson,
       );
-      sensorEye.position.set(0, 0.72, -0.88);
+      sensorEye.position.set(0, externalHound ? 1.1 : 0.72, -0.88);
       group.add(sensorEye);
     } else if (enemy.enemyTypeId === 'gunner_hunter') {
-      const chassis = createRoundedBox({
-        width: 1.25,
-        height: 1.4,
-        depth: 1.1,
-        radius: 0.14,
-        material: this.materials.apocalypseArmor,
-      });
-      chassis.position.y = 1.0;
-      chassis.castShadow = true;
-      group.add(chassis);
+      const externalGunner = this.externalModelLibrary?.cloneModel('enemy_gunner');
+      if (externalGunner) {
+        externalGunner.position.y = 0.35;
+        group.add(externalGunner);
+      } else {
+        const chassis = createRoundedBox({
+          width: 1.25,
+          height: 1.4,
+          depth: 1.1,
+          radius: 0.14,
+          material: this.materials.apocalypseArmor,
+        });
+        chassis.position.y = 1.0;
+        chassis.castShadow = true;
+        group.add(chassis);
 
+        const barrel = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.1, 0.12, 1.35, 8),
+          this.materials.apocalypseTrim,
+        );
+        barrel.rotation.x = Math.PI * 0.5;
+        barrel.position.set(0.58, 1.05, -0.75);
+        group.add(barrel);
+      }
       const visor = new THREE.Mesh(
         new THREE.BoxGeometry(0.8, 0.22, 0.2),
         this.materials.neonBlueSensor,
       );
-      visor.position.set(0, 1.45, -0.52);
+      visor.position.set(0, externalGunner ? 1.85 : 1.45, -0.58);
       group.add(visor);
-
-      const barrel = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.1, 0.12, 1.35, 8),
-        this.materials.apocalypseTrim,
-      );
-      barrel.rotation.x = Math.PI * 0.5;
-      barrel.position.set(0.58, 1.05, -0.75);
-      group.add(barrel);
     } else if (enemy.enemyTypeId === 'radar_spider') {
       const externalRadar = this.externalModelLibrary?.cloneModel('enemy_radar_spider');
       if (externalRadar) {
@@ -619,8 +628,10 @@ export class MeshFactory {
       radarRing.position.y = externalRadar ? 2.5 : 1.25;
       group.add(radarRing);
     } else if (enemy.behavior === 'turret') {
-      const scale = enemy.enemyTypeId === 'fortress_side_turret' ? 1.22 : 1.0;
-      const externalTurret = this.externalModelLibrary?.cloneModel('enemy_turret', scale);
+      const isFortressSide = enemy.enemyTypeId === 'fortress_side_turret';
+      const scale = isFortressSide ? 1.22 : 1.0;
+      const turretModelKey = isFortressSide ? 'enemy_fortress_turret' : 'enemy_turret';
+      const externalTurret = this.externalModelLibrary?.cloneModel(turretModelKey, isFortressSide ? 1.0 : scale);
       if (externalTurret) {
         group.add(externalTurret);
       } else {

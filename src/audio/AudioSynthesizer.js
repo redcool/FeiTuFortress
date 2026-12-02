@@ -98,6 +98,14 @@ export class AudioSynthesizer {
         waveform: 'square',
         peakGain: 0.07,
       });
+    } else if (domainEvent.kind === 'tactical_upgrade_chosen') {
+      this.audioEngine.playTone({
+        startFrequency: 520,
+        endFrequency: 980,
+        durationSeconds: 0.22,
+        waveform: 'triangle',
+        peakGain: 0.065,
+      });
     } else if (domainEvent.kind === 'mission_finished') {
       this.audioEngine.playTone({
         startFrequency: domainEvent.outcome === 'victory' ? 523 : 220,

@@ -61,6 +61,13 @@ export class RescueSystem {
   updateGroundSurvivors(missionState, deltaSeconds, frameEvents) {
     const vehicle = missionState.vehicle;
     const hasFreeSeat = vehicle.carriedSurvivors.length < vehicle.profile.passengerCapacity;
+    const detectRadius =
+      RESCUE_RULES.survivorDetectRadius * (vehicle.tacticalModifiers?.rescueDetectScale ?? 1.0);
+    const boardRadius =
+      RESCUE_RULES.survivorBoardRadius *
+      Math.min(1.8, vehicle.tacticalModifiers?.rescueDetectScale ?? 1.0);
+    const survivorSpeed =
+      RESCUE_RULES.survivorMoveSpeed * (vehicle.tacticalModifiers?.survivorSpeedScale ?? 1.0);
 
     for (const survivor of missionState.survivors) {
       if (survivor.state !== 'waiting') {
@@ -75,7 +82,7 @@ export class RescueSystem {
         continue;
       }
 
-      if (distance <= RESCUE_RULES.survivorBoardRadius) {
+      if (distance <= boardRadius) {
         survivor.state = 'boarded';
         vehicle.carriedSurvivors.push({
           id: survivor.id,
@@ -91,8 +98,8 @@ export class RescueSystem {
         continue;
       }
 
-      if (distance <= RESCUE_RULES.survivorDetectRadius && distance > 0.01) {
-        const moveStep = RESCUE_RULES.survivorMoveSpeed * deltaSeconds;
+      if (distance <= detectRadius && distance > 0.01) {
+        const moveStep = survivorSpeed * deltaSeconds;
         survivor.positionX += (offsetX / distance) * moveStep;
         survivor.positionZ += (offsetZ / distance) * moveStep;
       }
@@ -157,6 +164,9 @@ export class RescueSystem {
 
     const reachedMilestoneUpgrade =
       missionState.rescuedSurvivorsCount % RESCUE_RULES.extractedSurvivorsPerWeaponUpgrade === 0;
+    const tacticalInterval = RESCUE_RULES.extractedSurvivorsPerTacticalChoice ?? 3;
+    const shouldTriggerTacticalChoice =
+      tacticalInterval > 0 && missionState.rescuedSurvivorsCount % tacticalInterval === 0;
 
     frameEvents.push({
       kind: 'survivor_extracted',
@@ -164,6 +174,7 @@ export class RescueSystem {
       scoreGain,
       armorRepair: RESCUE_RULES.armorRepairPerExtractedSurvivor,
       shouldUpgradeWeapon: reachedMilestoneUpgrade,
+      shouldTriggerTacticalChoice,
       positionX: insideExtractionPad.positionX,
       positionZ: insideExtractionPad.positionZ,
       padLabelZh: insideExtractionPad.labelZh,

@@ -7,6 +7,7 @@ import { LEVEL_COUNT } from '../generated/LevelCatalog.js';
 import { DEFAULT_VEHICLE_ID } from '../generated/VehicleCatalog.js';
 import { AutoTargetingSystem } from '../combat/AutoTargetingSystem.js';
 import { CombatSystem } from '../combat/CombatSystem.js';
+import { TacticalUpgradeSystem } from '../combat/TacticalUpgradeSystem.js';
 import { EnemySystem } from '../enemies/EnemySystem.js';
 import { StructuredLogger } from '../logging/StructuredLogger.js';
 import { RescueSystem } from '../rescue/RescueSystem.js';
@@ -28,6 +29,7 @@ export class GameOrchestrator {
     this.vehicleController = new VehicleController();
     this.autoTargetingSystem = new AutoTargetingSystem();
     this.combatSystem = new CombatSystem();
+    this.tacticalUpgradeSystem = new TacticalUpgradeSystem();
     this.rescueSystem = new RescueSystem();
     this.enemySystem = new EnemySystem();
 
@@ -121,6 +123,37 @@ export class GameOrchestrator {
       this.logger.info('mission_resumed');
     }
     return this.missionState.phase;
+  }
+
+  /**
+   * 玩家从三选一空投面板中选定一项战术强化后立即生效并恢复战斗。
+   * @param {string} upgradeId - 选中的强化编号。
+   * @returns {boolean} 是否成功应用。
+   */
+  chooseTacticalUpgrade(upgradeId) {
+    if (this.missionState.phase !== 'choosing_upgrade') {
+      return false;
+    }
+    const result = this.tacticalUpgradeSystem.applyUpgradeChoice(this.missionState, upgradeId);
+    if (!result.applied || !result.card) {
+      return false;
+    }
+    this.missionState.pendingUpgradeChoices = [];
+    this.missionState.phase = 'playing';
+    this.setMissionBanner(
+      `719 战术补给生效：【${result.card.nameZh}】Lv.${result.stackLevel}`,
+      2.6,
+    );
+    this.logger.info('tactical_upgrade_chosen', {
+      upgradeId: result.card.id,
+      stackLevel: result.stackLevel,
+    });
+    this.dispatchEvent({
+      kind: 'tactical_upgrade_chosen',
+      upgradeId: result.card.id,
+      stackLevel: result.stackLevel,
+    });
+    return true;
   }
 
   /**
@@ -263,6 +296,16 @@ export class GameOrchestrator {
             this.setMissionBanner(`撤离交付达标！副武器升级为【${upgrade.weaponNameZh}】`, 2.6);
           }
         }
+        if (domainEvent.shouldTriggerTacticalChoice && this.missionState.phase === 'playing') {
+          const choices = this.tacticalUpgradeSystem.rollUpgradeChoices(this.missionState);
+          if (choices.length > 0) {
+            this.missionState.pendingUpgradeChoices = choices;
+            this.missionState.phase = 'choosing_upgrade';
+            this.logger.info('tactical_upgrade_offered', {
+              choiceIds: choices.map(item => item.id),
+            });
+          }
+        }
         this.logger.info('survivor_extracted', {
           rescuedTotal: this.missionState.rescuedSurvivorsCount,
           scoreGain: domainEvent.scoreGain,
@@ -286,10 +329,10 @@ export class GameOrchestrator {
           this.finishMission('defeat');
         }
       } else if (domainEvent.kind === 'enemy_destroyed') {
-        this.vehicleController.refundExplosiveCooldown(
-          this.missionState,
-          WEAPON_RULES.cooldownTactics.killCooldownRefundSeconds,
-        );
+        const totalRefund =
+          WEAPON_RULES.cooldownTactics.killCooldownRefundSeconds +
+          (this.missionState.vehicle.tacticalModifiers?.bonusKillCooldownRefundSeconds ?? 0);
+        this.vehicleController.refundExplosiveCooldown(this.missionState, totalRefund);
         if (domainEvent.behavior === 'fortress_boss') {
           this.missionState.score += SCORING_RULES.scorePerLevelCleared;
           this.finishMission('victory');

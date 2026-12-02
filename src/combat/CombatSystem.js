@@ -18,25 +18,40 @@ export class CombatSystem {
     }
     vehicle.machineGunCooldownRemainingSeconds = vehicle.profile.machineGunCooldownSeconds;
     const muzzleOffset = vehicle.profile.collisionRadius + 0.65;
-    const projectile = {
-      id: ++missionState.serialCounter,
-      faction: 'player',
-      kind: 'machine_gun',
-      positionX: vehicle.positionX + lockedTarget.directionX * muzzleOffset,
-      positionY: 1.05,
-      positionZ: vehicle.positionZ + lockedTarget.directionZ * muzzleOffset,
-      velocityX: lockedTarget.directionX * WEAPON_RULES.machineGunBulletSpeed,
-      velocityZ: lockedTarget.directionZ * WEAPON_RULES.machineGunBulletSpeed,
-      radius: WEAPON_RULES.machineGunRadius,
-      damage: vehicle.profile.machineGunDamage,
-      remainingDistance: WEAPON_RULES.machineGunRange,
-      expired: false,
-    };
-    missionState.projectiles.push(projectile);
+    const projectileCount = Math.max(1, vehicle.tacticalModifiers?.machineGunProjectileCount ?? 1);
+    const perpendicularX = -lockedTarget.directionZ;
+    const perpendicularZ = lockedTarget.directionX;
+    let firstProjectile = null;
+
+    for (let index = 0; index < projectileCount; index += 1) {
+      const lateralOffset =
+        projectileCount === 1 ? 0 : (index - (projectileCount - 1) * 0.5) * 0.55;
+      const projectile = {
+        id: ++missionState.serialCounter,
+        faction: 'player',
+        kind: 'machine_gun',
+        positionX:
+          vehicle.positionX + lockedTarget.directionX * muzzleOffset + perpendicularX * lateralOffset,
+        positionY: 1.05,
+        positionZ:
+          vehicle.positionZ + lockedTarget.directionZ * muzzleOffset + perpendicularZ * lateralOffset,
+        velocityX: lockedTarget.directionX * WEAPON_RULES.machineGunBulletSpeed,
+        velocityZ: lockedTarget.directionZ * WEAPON_RULES.machineGunBulletSpeed,
+        radius: WEAPON_RULES.machineGunRadius,
+        damage: vehicle.profile.machineGunDamage,
+        remainingDistance: WEAPON_RULES.machineGunRange,
+        expired: false,
+      };
+      missionState.projectiles.push(projectile);
+      if (!firstProjectile) {
+        firstProjectile = projectile;
+      }
+    }
+
     return {
       kind: 'machine_gun_fired',
-      positionX: projectile.positionX,
-      positionZ: projectile.positionZ,
+      positionX: firstProjectile.positionX,
+      positionZ: firstProjectile.positionZ,
     };
   }
 
@@ -53,10 +68,12 @@ export class CombatSystem {
     }
     const levelProfile = this.getCurrentExplosiveLevelProfile(vehicle.explosiveWeaponLevel);
     const tactics = WEAPON_RULES.cooldownTactics;
+    const modifiers = vehicle.tacticalModifiers;
     const isOvercharged = Boolean(vehicle.explosiveOvercharged);
     vehicle.explosiveOvercharged = false;
     vehicle.stationarySeconds = 0;
-    vehicle.explosiveCooldownRemainingSeconds = vehicle.profile.explosiveCooldownSeconds;
+    vehicle.explosiveCooldownRemainingSeconds =
+      vehicle.profile.explosiveCooldownSeconds * (modifiers?.explosiveCooldownMultiplier ?? 1.0);
 
     const muzzleOffset = vehicle.profile.collisionRadius + 0.5;
     // 按目标真实距离计算抛物线飞行时间，避免重炮越过目标落空。
@@ -85,12 +102,14 @@ export class CombatSystem {
       damage: Math.round(
         vehicle.profile.explosiveBaseDamage *
           levelProfile.damageMultiplier *
-          overchargeDamageFactor,
+          overchargeDamageFactor *
+          (modifiers?.explosiveDamageMultiplier ?? 1.0),
       ),
       blastRadius:
         vehicle.profile.explosiveBaseBlastRadius *
         levelProfile.blastRadiusMultiplier *
-        overchargeRadiusFactor,
+        overchargeRadiusFactor *
+        (modifiers?.explosiveRadiusMultiplier ?? 1.0),
       arcHeight: levelProfile.arcHeight,
       elapsedFlightSeconds: 0,
       flightDurationSeconds,

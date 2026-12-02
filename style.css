@@ -80,6 +80,11 @@ body {
   font-size: 16px;
 }
 
+.hud-best-score {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 .hud-metrics {
   display: flex;
   align-items: center;
@@ -249,6 +254,104 @@ body {
   background: radial-gradient(circle at 35% 35%, #ffe194, #d95232);
   border: 2px solid rgba(255, 255, 255, 0.72);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.minimap-shell {
+  position: fixed;
+  right: calc(16px + var(--safe-right));
+  bottom: calc(52px + var(--safe-bottom));
+  z-index: 4;
+  padding: 6px;
+  border: 1px solid rgba(143, 211, 255, 0.32);
+  border-radius: 8px;
+  background: rgba(12, 17, 24, 0.76);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.minimap-label {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: #8fd3ff;
+}
+
+#tactical-minimap {
+  display: block;
+  width: 88px;
+  height: 162px;
+  border-radius: 4px;
+}
+
+.upgrade-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(10, 14, 20, 0.84);
+}
+
+.upgrade-modal {
+  width: min(780px, 95vw);
+  padding: 24px 26px;
+  border: 1px solid rgba(242, 190, 73, 0.45);
+  border-top: 4px solid var(--agency-amber);
+  border-radius: 12px;
+  background: rgba(18, 24, 32, 0.96);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+.upgrade-modal h2 {
+  margin: 0 0 8px;
+  font-size: 26px;
+}
+
+.upgrade-card-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.upgrade-choice-card {
+  text-align: left;
+  padding: 16px 14px;
+  border: 1px solid rgba(242, 190, 73, 0.35);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: transform 0.14s, border-color 0.14s, background 0.14s;
+}
+
+.upgrade-choice-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--agency-amber);
+  background: rgba(242, 190, 73, 0.16);
+}
+
+.upgrade-choice-card .card-tag {
+  display: block;
+  font-size: 11px;
+  color: var(--agency-amber);
+  margin-bottom: 8px;
+}
+
+.upgrade-choice-card strong {
+  display: block;
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+
+.upgrade-choice-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #cfd5dc;
 }
 
 .mission-overlay {
@@ -448,8 +551,18 @@ body {
     top: 168px;
     font-size: 13px;
   }
-  .vehicle-selector-list {
+  .vehicle-selector-list,
+  .upgrade-card-list {
     grid-template-columns: 1fr;
+  }
+  .minimap-shell {
+    right: calc(10px + var(--safe-right));
+    bottom: calc(56px + var(--safe-bottom));
+    padding: 4px;
+  }
+  #tactical-minimap {
+    width: 68px;
+    height: 124px;
   }
   .controls-strip {
     font-size: 11px;

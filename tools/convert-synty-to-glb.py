@@ -21,9 +21,17 @@ MILITARY_PACKAGE = Path(
 APOCALYPSE_PACKAGE = Path(
     r"F:\Assets\Assets\Synty Studios\Polygon\POLYGON - APOCALYPSE PACK.unitypackage"
 )
+SCIFI_CITY_PACKAGE = Path(
+    r"F:\Assets\Assets\Synty Studios\Polygon\POLYGON - Sci-Fi City Pack v1.18.unitypackage"
+)
+SCIFI_SPACE_PACKAGE = Path(
+    r"F:\Assets\Assets\Synty Studios\Polygon\POLYGON - Sci-Fi Space Pack v1.07.unitypackage"
+)
 
 MILITARY_TEXTURE = "Assets/PolygonMilitary/Textures/PolygonMilitary_Texture_01_A.png"
 APOCALYPSE_TEXTURE = "Assets/PolygonApocalypse/Textures/PolygonApocalypse_Texture_01_A.png"
+SCIFI_CITY_TEXTURE = "Assets/PolygonSciFiCity/Textures/PolygonScifi_01_A.png"
+SCIFI_SPACE_TEXTURE = "Assets/PolygonSciFiSpace/Textures/PolygonSciFiSpace_Texture_01_A.png"
 
 ASSET_EXTRACTION_PLAN = [
     {
@@ -95,6 +103,34 @@ ASSET_EXTRACTION_PLAN = [
         "textureAssetPath": APOCALYPSE_TEXTURE,
         "outputFileName": "obstacle_barricade.glb",
         "rotateDegrees": 0.0,
+    },
+    {
+        "package": APOCALYPSE_PACKAGE,
+        "fbxAssetPath": "Assets/PolygonApocalypse/Models/SM_Bld_Bunker_Wall_Container_x1_01.fbx",
+        "textureAssetPath": APOCALYPSE_TEXTURE,
+        "outputFileName": "obstacle_bunker.glb",
+        "rotateDegrees": 0.0,
+    },
+    {
+        "package": SCIFI_CITY_PACKAGE,
+        "fbxAssetPath": "Assets/PolygonSciFiCity/Models/SM_Prop_Drone_Insect_01.fbx",
+        "textureAssetPath": SCIFI_CITY_TEXTURE,
+        "outputFileName": "enemy_hound.glb",
+        "rotateDegrees": 180.0,
+    },
+    {
+        "package": SCIFI_CITY_PACKAGE,
+        "fbxAssetPath": "Assets/PolygonSciFiCity/Models/SM_Prop_Drone_01.fbx",
+        "textureAssetPath": SCIFI_CITY_TEXTURE,
+        "outputFileName": "enemy_gunner.glb",
+        "rotateDegrees": 180.0,
+    },
+    {
+        "package": SCIFI_SPACE_PACKAGE,
+        "fbxAssetPath": "Assets/PolygonSciFiSpace/Models/SM_Prop_Turret_Large_01.fbx",
+        "textureAssetPath": SCIFI_SPACE_TEXTURE,
+        "outputFileName": "enemy_fortress_turret.glb",
+        "rotateDegrees": 180.0,
     },
 ]
 

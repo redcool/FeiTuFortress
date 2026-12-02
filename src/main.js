@@ -7,6 +7,7 @@ import { createViewportListener } from '../vendor/FTCommonTools/responsive-viewp
 import { PRESENTATION_MODE } from '../vendor/FTCommonTools/responsive-viewport/ViewportLayout.js';
 import { AudioSynthesizer } from './audio/AudioSynthesizer.js';
 import { GameOrchestrator } from './core/GameOrchestrator.js';
+import { ProgressStorage } from './core/ProgressStorage.js';
 import { CAMERA_SETTINGS, SIMULATION_RULES } from './generated/GameTuning.js';
 import { InputController } from './input/InputController.js';
 import { StructuredLogger } from './logging/StructuredLogger.js';
@@ -28,6 +29,7 @@ function bootstrapApplication() {
   }
 
   const orchestrator = new GameOrchestrator();
+  const progressStorage = new ProgressStorage();
   const audioSynthesizer = new AudioSynthesizer();
 
   /** @type {SceneRenderer} */
@@ -93,6 +95,10 @@ function bootstrapApplication() {
       audioSynthesizer.unlockAudio();
       return audioSynthesizer.toggleMute();
     },
+    onChooseUpgrade: upgradeId => {
+      audioSynthesizer.unlockAudio();
+      orchestrator.chooseTacticalUpgrade(upgradeId);
+    },
   });
 
   const inputController = new InputController(canvasElement, {
@@ -107,6 +113,13 @@ function bootstrapApplication() {
   });
 
   orchestrator.subscribeEvent(domainEvent => {
+    if (domainEvent.kind === 'mission_finished') {
+      progressStorage.recordMissionResult({
+        score: orchestrator.missionState.score,
+        levelId: orchestrator.missionState.levelDefinition.id,
+        victory: domainEvent.outcome === 'victory',
+      });
+    }
     sceneRenderer.handleDomainEvent(domainEvent, orchestrator.missionState);
     audioSynthesizer.handleDomainEvent(domainEvent);
   });
@@ -170,6 +183,7 @@ function bootstrapApplication() {
       orchestrator.missionState,
       orchestrator.getBossSummary(),
       inputController.getJoystickVisualState(),
+      progressStorage.getSnapshot(),
     );
 
     requestAnimationFrame(runAnimationFrame);

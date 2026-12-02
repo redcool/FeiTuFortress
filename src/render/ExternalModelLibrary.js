@@ -12,11 +12,15 @@ const OPTIONAL_MODEL_ENTRIES = [
   { key: 'rescue_chopper', path: './assets/models/rescue_chopper.glb', targetHeight: 3.1 },
   { key: 'extraction_pad', path: './assets/models/extraction_pad.glb', targetHeight: 0.45 },
   { key: 'enemy_turret', path: './assets/models/enemy_turret.glb', targetHeight: 2.35 },
+  { key: 'enemy_fortress_turret', path: './assets/models/enemy_fortress_turret.glb', targetHeight: 3.1 },
+  { key: 'enemy_hound', path: './assets/models/enemy_hound.glb', targetHeight: 1.45 },
+  { key: 'enemy_gunner', path: './assets/models/enemy_gunner.glb', targetHeight: 1.95 },
   { key: 'enemy_radar_spider', path: './assets/models/enemy_radar_spider.glb', targetHeight: 2.3 },
   { key: 'enemy_boss', path: './assets/models/enemy_boss.glb', targetHeight: 3.8 },
   { key: 'prison_camp', path: './assets/models/prison_camp.glb', targetHeight: 3.0 },
   { key: 'explosive_barrel', path: './assets/models/explosive_barrel.glb', targetHeight: 1.55 },
   { key: 'obstacle_barricade', path: './assets/models/obstacle_barricade.glb', targetHeight: 2.2 },
+  { key: 'obstacle_bunker', path: './assets/models/obstacle_bunker.glb', targetHeight: 2.8 },
 ];
 
 export class ExternalModelLibrary {

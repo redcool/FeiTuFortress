@@ -13,7 +13,8 @@ FeiTuFortress/
 │  ├─ explosive_levels.csv 副武器三级成长数值表
 │  ├─ vehicles.csv       719 载具数值表（轻骑突击吉普 / 铁盾装甲车）
 │  ├─ enemies.csv        天启猎杀机械与关底 BOSS 数值表
-│  ├─ levels.json        战区空间布局（掩体、油桶、拘押所、撤离坪与敌群坐标）
+│  ├─ upgrades.csv       局内三选一战术强化卡数值表（6 张词条卡）
+│  ├─ levels.json        5 个递进战区空间布局（掩体、油桶、拘押所、撤离坪与敌群坐标）
 │  └─ bin/               由 FTCommonTools/csv-binary-table 编译生成的 FTBT 二进制表（*.bin）
 ├─ docs/                 策划与世界观文档
 │  ├─ 01-总体策划.md
@@ -55,7 +56,7 @@ FeiTuFortress/
 # 1. 同步跨项目通用模块库 FTCommonTools
 node tools/sync-common-tools.mjs
 
-# 2. 修改 data/*.json 后，生成运行时模块
+# 2. 修改 data/*.csv 或 data/levels.json 后，编译二进制表并生成运行时模块
 node tools/build-data.mjs
 
 # 3. 运行核心逻辑单元测试
@@ -70,7 +71,7 @@ npx serve .
 
 ## 工程约定
 
-1. 所有数值只改 `data/*.json`，改完执行 `node tools/build-data.mjs`。
+1. 所有数值只改 `data/*.csv`（关卡空间布局改 `data/levels.json`），改完执行 `node tools/build-data.mjs`。
 2. `src/generated/` 为生成产物，不要手工修改。
 3. 所有业务流程由 `src/core/GameOrchestrator.js` 集中调度，模块之间不随意互相调用。
 4. 命名禁止缩写，注释使用中文，说明“为什么这么做”。
@@ -78,6 +79,10 @@ npx serve .
 
 ## 当前版本
 
-版本 `0.0.3.0`：
-- 已完成：接入 `vendor/VfxKit.js` 战场 GPU 粒子与曳光特效系统（枪口焰、金橙机枪曳光束、重炮火球/黑烟/冲击波、轮胎尾尘、营救金光）、《僵尸围城》同款暗钢蓝风暴天光 + 要塞动态探照灯 + 随车暖黄照明 + 车底蓄力金环 + 敌军/拘押所头顶 3D 血条；Synty 10 个核心 GLB 贴图 1K JPEG 瘦身；Excel UTF-8 BOM CSV → FTBT 二进制数值表；`FTCommonTools` 全部 5 个通用模块接入。
-- 待续（`0.0.4`）：更多战区、Synty 角色骨骼动画替换、OpenGame Studio 同步脚本及 Tauri 2 / Capacitor 跨端打包壳。
+版本 `0.0.4.0`：
+- 已完成：
+  - **局内三选一战术空投强化**：每向 719 撤离坪累计交付 3 名幸存者触发暂停三选一（支持点击与快捷键 `1/2/3`），6 张词条卡由 `data/upgrades.csv` → `data/bin/upgrades.bin` 驱动（双联机枪、速装重炮、红披风信标增幅、719 复合装甲、击杀回转过载、高能破甲弹头）。
+  - **5 战区完整战役**：新增第四战区（平川地铁枢纽）与第五战区（长安钢铁外环），覆盖青岩→铁壳→白河→平川→长安五段递进推进路线。
+  - **HUD 战术雷达小地图与本地战绩持久化**：右上角 Canvas 2D 战术雷达实时标示拘押所脉冲、撤离坪、幸存者、敌军与 BOSS 方位；`ProgressStorage` 自动记录最高战功与已解放战区（选关按钮显示 `✓` 徽章）。
+  - **14 个 Synty 高精 3D GLB 模型管线**：在原有 10 个模型基础上新增钢牙猎犬、轻机枪猎头、要塞副炮塔与混凝土掩体，全部 1K JPEG 压缩存放在本地 `assets/models/`（受 `.gitignore` 保护，无本地包时自动回退至程序化 3D 网格）。
+- 待续（`0.0.5`）：真机竖屏触控手感打磨、Synty 角色骨骼动画接入、OpenGame Studio 同步脚本及 Tauri 2 / Capacitor 跨端打包壳。

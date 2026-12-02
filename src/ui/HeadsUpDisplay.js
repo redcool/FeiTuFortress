@@ -5,6 +5,7 @@
 import { WEAPON_RULES } from '../generated/GameTuning.js';
 import { LEVEL_CATALOG } from '../generated/LevelCatalog.js';
 import { VEHICLE_CATALOG } from '../generated/VehicleCatalog.js';
+import { TacticalMinimap } from './TacticalMinimap.js';
 
 export class HeadsUpDisplay {
   /**
@@ -16,7 +17,8 @@ export class HeadsUpDisplay {
    *   onTogglePause: () => void,
    *   onRestartMission: () => void,
    *   onAdvanceNextLevel: () => void,
-   *   onToggleMute: () => boolean
+   *   onToggleMute: () => boolean,
+   *   onChooseUpgrade: (upgradeId: string) => void
    * }} handlers - 由启动编排器注入的交互回调集合。
    */
   constructor(handlers) {
@@ -30,6 +32,7 @@ export class HeadsUpDisplay {
       weaponValue: document.getElementById('hud-weapon-value'),
       explosiveCooldownFill: document.getElementById('hud-explosive-fill'),
       scoreValue: document.getElementById('hud-score-value'),
+      bestScoreValue: document.getElementById('hud-best-score'),
       bossBarContainer: document.getElementById('boss-bar-container'),
       bossName: document.getElementById('boss-name'),
       bossFill: document.getElementById('boss-fill'),
@@ -46,14 +49,22 @@ export class HeadsUpDisplay {
       summaryStats: document.getElementById('result-summary'),
       primaryAction: document.getElementById('button-primary-action'),
       secondaryAction: document.getElementById('button-secondary-action'),
+      upgradeOverlay: document.getElementById('upgrade-overlay'),
+      upgradeCardList: document.getElementById('upgrade-card-list'),
       floatingJoystick: document.getElementById('floating-joystick'),
       floatingJoystickKnob: document.getElementById('floating-joystick-knob'),
+      minimapCanvas: /** @type {HTMLCanvasElement | null} */ (
+        document.getElementById('tactical-minimap')
+      ),
     };
 
+    this.tacticalMinimap = new TacticalMinimap(this.elements.minimapCanvas);
     this.renderedPhase = '';
+    this.renderedUpgradeSignature = '';
     this.buildVehicleSelectorButtons();
     this.buildLevelSelectorButtons();
     this.bindButtonActions();
+    this.bindUpgradeHotkeys();
   }
 
   /**
@@ -139,6 +150,28 @@ export class HeadsUpDisplay {
   }
 
   /**
+   * 绑定 1 / 2 / 3 数字快捷键，便于 PC 玩家秒选三选一战术强化卡。
+   * @returns {void}
+   */
+  bindUpgradeHotkeys() {
+    globalThis.addEventListener('keydown', keyboardEvent => {
+      if (this.renderedPhase !== 'choosing_upgrade') {
+        return;
+      }
+      const keyIndex = ['Digit1', 'Digit2', 'Digit3'].indexOf(keyboardEvent.code);
+      if (keyIndex < 0) {
+        return;
+      }
+      const buttons = this.elements.upgradeCardList?.querySelectorAll('.upgrade-choice-card');
+      const targetButton = buttons?.[keyIndex];
+      const upgradeId = targetButton?.getAttribute('data-upgrade-id');
+      if (upgradeId) {
+        this.handlers.onChooseUpgrade(upgradeId);
+      }
+    });
+  }
+
+  /**
    * 应用 FTCommonTools 读取到的刘海屏与底部指示条安全区内缩。
    * @param {{ top: number, right: number, bottom: number, left: number }} safeInsets - 安全区内缩（像素）。
    * @returns {void}
@@ -158,7 +191,7 @@ export class HeadsUpDisplay {
    * @param {{ active: boolean, originX: number, originY: number, knobOffsetX: number, knobOffsetY: number }} [joystickVisual] - 浮动摇杆状态。
    * @returns {void}
    */
-  renderHud(missionState, bossSummary, joystickVisual = null) {
+  renderHud(missionState, bossSummary, joystickVisual = null, progressSnapshot = null) {
     const vehicle = missionState.vehicle;
     const armorPercent = Math.max(
       0,
@@ -167,11 +200,14 @@ export class HeadsUpDisplay {
     const weaponProfile =
       WEAPON_RULES.explosiveLevels[vehicle.explosiveWeaponLevel - 1] ??
       WEAPON_RULES.explosiveLevels[0];
+    const effectiveExplosiveCooldown =
+      vehicle.profile.explosiveCooldownSeconds *
+      (vehicle.tacticalModifiers?.explosiveCooldownMultiplier ?? 1.0);
     const explosiveCooldownPercent = Math.max(
       0,
       Math.min(
         100,
-        (1 - vehicle.explosiveCooldownRemainingSeconds / vehicle.profile.explosiveCooldownSeconds) *
+        (1 - vehicle.explosiveCooldownRemainingSeconds / Math.max(0.1, effectiveExplosiveCooldown)) *
           100,
       ),
     );
@@ -209,11 +245,20 @@ export class HeadsUpDisplay {
     if (this.elements.scoreValue) {
       this.elements.scoreValue.textContent = String(missionState.score).padStart(5, '0');
     }
+    if (this.elements.bestScoreValue && progressSnapshot) {
+      this.elements.bestScoreValue.textContent = `最高纪录 ${String(Math.max(progressSnapshot.bestScore, missionState.score)).padStart(5, '0')}`;
+    }
 
+    this.tacticalMinimap.renderMinimap(missionState);
     this.updateBossHealthBar(bossSummary);
     this.updateMissionBanner(missionState);
     this.updateFloatingJoystick(missionState.phase === 'playing' ? joystickVisual : null);
-    this.updateSelectionHighlight(vehicle.profile.id, missionState.levelIndex);
+    this.updateSelectionHighlight(
+      vehicle.profile.id,
+      missionState.levelIndex,
+      progressSnapshot?.clearedLevelIds ?? [],
+    );
+    this.updateUpgradeModal(missionState);
     this.updateOverlayState(missionState);
   }
 
@@ -281,19 +326,73 @@ export class HeadsUpDisplay {
   }
 
   /**
-   * 高亮当前选中的载具与战区按钮。
-   * @param {string} activeVehicleId - 选中载具编号。
-   * @param {number} activeLevelIndex - 选中关卡索引。
+   * 渲染 719 空投三选一战术强化浮层。
+   * @param {Record<string, any>} missionState - 战局状态。
    * @returns {void}
    */
-  updateSelectionHighlight(activeVehicleId, activeLevelIndex) {
+  updateUpgradeModal(missionState) {
+    const upgradeOverlay = this.elements.upgradeOverlay;
+    const cardList = this.elements.upgradeCardList;
+    if (!upgradeOverlay || !cardList) {
+      return;
+    }
+    const isChoosing =
+      missionState.phase === 'choosing_upgrade' &&
+      Array.isArray(missionState.pendingUpgradeChoices) &&
+      missionState.pendingUpgradeChoices.length > 0;
+    upgradeOverlay.hidden = !isChoosing;
+    if (!isChoosing) {
+      this.renderedUpgradeSignature = '';
+      return;
+    }
+
+    const signature = missionState.pendingUpgradeChoices
+      .map(card => `${card.id}:${card.nextStackLevel}`)
+      .join('|');
+    if (signature === this.renderedUpgradeSignature) {
+      return;
+    }
+    this.renderedUpgradeSignature = signature;
+
+    cardList.innerHTML = '';
+    missionState.pendingUpgradeChoices.forEach((card, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'upgrade-choice-card';
+      button.dataset.upgradeId = card.id;
+      button.innerHTML = [
+        `<span class="card-tag">[${index + 1}] ${card.tagZh} · Lv.${card.nextStackLevel}/${card.maxStacks}</span>`,
+        `<strong>${card.nameZh}</strong>`,
+        `<p>${card.descriptionZh}</p>`,
+      ].join('');
+      button.addEventListener('click', () => {
+        this.handlers.onChooseUpgrade(card.id);
+      });
+      cardList.appendChild(button);
+    });
+  }
+
+  /**
+   * 高亮当前选中的载具与战区按钮，并标记已解放战区。
+   * @param {string} activeVehicleId - 选中载具编号。
+   * @param {number} activeLevelIndex - 选中关卡索引。
+   * @param {string[]} clearedLevelIds - 已解放战区编号数组。
+   * @returns {void}
+   */
+  updateSelectionHighlight(activeVehicleId, activeLevelIndex, clearedLevelIds = []) {
     this.elements.vehicleList?.querySelectorAll('.selector-card').forEach(button => {
       const element = /** @type {HTMLElement} */ (button);
       element.classList.toggle('selected', element.dataset.vehicleId === activeVehicleId);
     });
     this.elements.levelList?.querySelectorAll('.level-pill').forEach(button => {
       const element = /** @type {HTMLElement} */ (button);
-      element.classList.toggle('selected', Number(element.dataset.levelIndex) === activeLevelIndex);
+      const levelIndex = Number(element.dataset.levelIndex);
+      const levelDefinition = LEVEL_CATALOG[levelIndex];
+      element.classList.toggle('selected', levelIndex === activeLevelIndex);
+      if (levelDefinition) {
+        const cleared = clearedLevelIds.includes(levelDefinition.id);
+        element.textContent = cleared ? `✓ ${levelDefinition.nameZh}` : levelDefinition.nameZh;
+      }
     });
   }
 
@@ -313,7 +412,7 @@ export class HeadsUpDisplay {
       return;
     }
 
-    if (missionState.phase === 'playing') {
+    if (missionState.phase === 'playing' || missionState.phase === 'choosing_upgrade') {
       overlay.hidden = true;
       return;
     }
