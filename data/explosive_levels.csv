@@ -1,0 +1,6 @@
+﻿level,nameZh,speed,range,arcHeight,damageMultiplier,blastRadiusMultiplier,splitClusterCount
+int32,string,float32,float32,float32,float32,float32,int32
+#副武器等级,武器中文名,飞行速度,最大射程(米),抛物线拱高(米),伤害倍率,爆炸半径倍率,分裂破片数量
+1,破甲榴弹,26,22,3.4,1,1,0
+2,高爆火箭,34,26,1.8,1.45,1.2,0
+3,三向破片导弹,37,28,1.6,1.7,1.3,2

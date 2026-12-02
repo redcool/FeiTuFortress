@@ -1,0 +1,9 @@
+tmp/
+.trash/
+node_modules/
+__pycache__/
+*.pyc
+*.log
+# 商业授权 3D 模型（如 Synty Studios 转换的 GLB）仅在本地打包使用，严禁推送至公开仓库
+assets/models/
+

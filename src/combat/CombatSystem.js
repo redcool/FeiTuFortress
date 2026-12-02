@@ -1,0 +1,555 @@
+/**
+ * 战斗与弹道结算系统。
+ * 原因：统一处理玩家机枪、抛物线榴弹/导弹、破片二次爆炸、敌方弹幕以及油桶连锁引爆。
+ */
+import { ENVIRONMENT_RULES, SCORING_RULES, WEAPON_RULES } from '../generated/GameTuning.js';
+
+export class CombatSystem {
+  /**
+   * 尝试朝指定锁定目标发射主武器（车载机枪子弹）。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any>} lockedTarget - 自动索敌返回的目标对象。
+   * @returns {Record<string, any> | null} 成功发射时返回弹体事件，否则返回 null。
+   */
+  tryFireMachineGun(missionState, lockedTarget) {
+    const vehicle = missionState.vehicle;
+    if (!lockedTarget || vehicle.machineGunCooldownRemainingSeconds > 0) {
+      return null;
+    }
+    vehicle.machineGunCooldownRemainingSeconds = vehicle.profile.machineGunCooldownSeconds;
+    const muzzleOffset = vehicle.profile.collisionRadius + 0.65;
+    const projectile = {
+      id: ++missionState.serialCounter,
+      faction: 'player',
+      kind: 'machine_gun',
+      positionX: vehicle.positionX + lockedTarget.directionX * muzzleOffset,
+      positionY: 1.05,
+      positionZ: vehicle.positionZ + lockedTarget.directionZ * muzzleOffset,
+      velocityX: lockedTarget.directionX * WEAPON_RULES.machineGunBulletSpeed,
+      velocityZ: lockedTarget.directionZ * WEAPON_RULES.machineGunBulletSpeed,
+      radius: WEAPON_RULES.machineGunRadius,
+      damage: vehicle.profile.machineGunDamage,
+      remainingDistance: WEAPON_RULES.machineGunRange,
+      expired: false,
+    };
+    missionState.projectiles.push(projectile);
+    return {
+      kind: 'machine_gun_fired',
+      positionX: projectile.positionX,
+      positionZ: projectile.positionZ,
+    };
+  }
+
+  /**
+   * 尝试朝指定锁定目标发射副武器（抛物线破甲榴弹 / 高爆火箭 / 三向破片导弹），按目标距离精准落点。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any>} lockedTarget - 自动索敌返回的目标对象。
+   * @returns {Record<string, any> | null} 成功发射时返回弹体事件，否则返回 null。
+   */
+  tryFireExplosive(missionState, lockedTarget) {
+    const vehicle = missionState.vehicle;
+    if (!lockedTarget || vehicle.explosiveCooldownRemainingSeconds > 0) {
+      return null;
+    }
+    const levelProfile = this.getCurrentExplosiveLevelProfile(vehicle.explosiveWeaponLevel);
+    const tactics = WEAPON_RULES.cooldownTactics;
+    const isOvercharged = Boolean(vehicle.explosiveOvercharged);
+    vehicle.explosiveOvercharged = false;
+    vehicle.stationarySeconds = 0;
+    vehicle.explosiveCooldownRemainingSeconds = vehicle.profile.explosiveCooldownSeconds;
+
+    const muzzleOffset = vehicle.profile.collisionRadius + 0.5;
+    // 按目标真实距离计算抛物线飞行时间，避免重炮越过目标落空。
+    const travelDistance = Math.max(
+      2.0,
+      Math.min(levelProfile.range, lockedTarget.distance - muzzleOffset),
+    );
+    const flightDurationSeconds = travelDistance / levelProfile.speed;
+    const overchargeDamageFactor = isOvercharged ? tactics.overchargeDamageMultiplier : 1.0;
+    const overchargeRadiusFactor = isOvercharged ? tactics.overchargeBlastRadiusMultiplier : 1.0;
+
+    const projectile = {
+      id: ++missionState.serialCounter,
+      faction: 'player',
+      kind: 'explosive',
+      weaponLevel: levelProfile.level,
+      overcharged: isOvercharged,
+      positionX: vehicle.positionX + lockedTarget.directionX * muzzleOffset,
+      positionY: 1.3,
+      positionZ: vehicle.positionZ + lockedTarget.directionZ * muzzleOffset,
+      velocityX: lockedTarget.directionX * levelProfile.speed,
+      velocityZ: lockedTarget.directionZ * levelProfile.speed,
+      directionX: lockedTarget.directionX,
+      directionZ: lockedTarget.directionZ,
+      radius: isOvercharged ? 0.65 : 0.55,
+      damage: Math.round(
+        vehicle.profile.explosiveBaseDamage *
+          levelProfile.damageMultiplier *
+          overchargeDamageFactor,
+      ),
+      blastRadius:
+        vehicle.profile.explosiveBaseBlastRadius *
+        levelProfile.blastRadiusMultiplier *
+        overchargeRadiusFactor,
+      arcHeight: levelProfile.arcHeight,
+      elapsedFlightSeconds: 0,
+      flightDurationSeconds,
+      splitClusterCount: levelProfile.splitClusterCount,
+      expired: false,
+    };
+    missionState.projectiles.push(projectile);
+    return {
+      kind: 'explosive_fired',
+      positionX: projectile.positionX,
+      positionZ: projectile.positionZ,
+      weaponLevel: levelProfile.level,
+      overcharged: isOvercharged,
+    };
+  }
+
+  /**
+   * 推进所有弹体飞行、更新爆炸视觉残留并收集本帧战斗结果事件。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {number} deltaSeconds - 固定时间步长（秒）。
+   * @param {(positionX: number, positionZ: number, radius: number) => boolean} isBlockedByTerrain - 地形阻挡查询回调。
+   * @returns {Array<Record<string, any>>} 本帧产生的战斗事件列表。
+   */
+  updateCombat(missionState, deltaSeconds, isBlockedByTerrain) {
+    /** @type {Array<Record<string, any>>} */
+    const frameEvents = [];
+
+    this.decayExplosionEffects(missionState, deltaSeconds);
+
+    const activeSnapshot = missionState.projectiles.slice();
+    for (const projectile of activeSnapshot) {
+      if (projectile.expired) {
+        continue;
+      }
+      if (projectile.kind === 'explosive' || projectile.kind === 'cluster_fragment') {
+        this.stepExplosiveProjectile(missionState, projectile, deltaSeconds, frameEvents);
+      } else {
+        this.stepDirectProjectile(
+          missionState,
+          projectile,
+          deltaSeconds,
+          isBlockedByTerrain,
+          frameEvents,
+        );
+      }
+    }
+
+    missionState.projectiles = missionState.projectiles.filter(projectile => !projectile.expired);
+    return frameEvents;
+  }
+
+  /**
+   * 获取指定副武器等级对应的数值档位。
+   * @param {number} weaponLevel - 副武器等级（1 起步）。
+   * @returns {Record<string, any>} 等级配置对象。
+   */
+  getCurrentExplosiveLevelProfile(weaponLevel) {
+    const clampedIndex = Math.max(
+      0,
+      Math.min(WEAPON_RULES.explosiveLevels.length - 1, weaponLevel - 1),
+    );
+    return WEAPON_RULES.explosiveLevels[clampedIndex];
+  }
+
+  /**
+   * 衰减正在展示的爆炸光环，并在寿命结束时移除。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {number} deltaSeconds - 时间步长。
+   * @returns {void}
+   */
+  decayExplosionEffects(missionState, deltaSeconds) {
+    for (const explosion of missionState.explosions) {
+      explosion.remainingSeconds -= deltaSeconds;
+    }
+    missionState.explosions = missionState.explosions.filter(
+      explosion => explosion.remainingSeconds > 0,
+    );
+  }
+
+  /**
+   * 步进直飞弹体（玩家机枪弹或天启敌军弹幕）。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any>} projectile - 弹体对象。
+   * @param {number} deltaSeconds - 时间步长。
+   * @param {(positionX: number, positionZ: number, radius: number) => boolean} isBlockedByTerrain - 地形查询回调。
+   * @param {Array<Record<string, any>>} frameEvents - 事件输出列表。
+   * @returns {void}
+   */
+  stepDirectProjectile(missionState, projectile, deltaSeconds, isBlockedByTerrain, frameEvents) {
+    const stepX = projectile.velocityX * deltaSeconds;
+    const stepZ = projectile.velocityZ * deltaSeconds;
+    projectile.positionX += stepX;
+    projectile.positionZ += stepZ;
+    projectile.remainingDistance -= Math.hypot(stepX, stepZ);
+
+    if (
+      projectile.remainingDistance <= 0 ||
+      isBlockedByTerrain(projectile.positionX, projectile.positionZ, projectile.radius)
+    ) {
+      projectile.expired = true;
+      return;
+    }
+
+    if (projectile.faction === 'player') {
+      this.checkPlayerBulletHits(missionState, projectile, frameEvents);
+    } else {
+      this.checkEnemyBulletHitsPlayer(missionState, projectile, frameEvents);
+    }
+  }
+
+  /**
+   * 步进抛物线爆炸弹体（榴弹/火箭/破片），可越过矮掩体直接轰击拘押所与炮台。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any>} projectile - 爆炸弹体对象。
+   * @param {number} deltaSeconds - 时间步长。
+   * @param {Array<Record<string, any>>} frameEvents - 事件输出列表。
+   * @returns {void}
+   */
+  stepExplosiveProjectile(missionState, projectile, deltaSeconds, frameEvents) {
+    projectile.elapsedFlightSeconds += deltaSeconds;
+    projectile.positionX += projectile.velocityX * deltaSeconds;
+    projectile.positionZ += projectile.velocityZ * deltaSeconds;
+
+    const progress = Math.min(1, projectile.elapsedFlightSeconds / projectile.flightDurationSeconds);
+    // 抛物线高度曲线：起点与落点贴近地面，中段拱起越过掩体。
+    projectile.positionY = 0.7 + Math.sin(progress * Math.PI) * projectile.arcHeight;
+
+    const directImpact = this.checkExplosiveEarlyImpact(missionState, projectile);
+    if (directImpact || progress >= 1) {
+      projectile.expired = true;
+      this.detonateAtPoint(
+        missionState,
+        projectile.positionX,
+        projectile.positionZ,
+        projectile.blastRadius,
+        projectile.damage,
+        frameEvents,
+      );
+      if (projectile.splitClusterCount > 0) {
+        this.spawnClusterFragments(missionState, projectile);
+      }
+    }
+  }
+
+  /**
+   * 检测玩家机枪子弹是否命中敌军、油桶或拘押所。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any>} projectile - 玩家机枪弹体。
+   * @param {Array<Record<string, any>>} frameEvents - 事件输出列表。
+   * @returns {void}
+   */
+  checkPlayerBulletHits(missionState, projectile, frameEvents) {
+    for (const enemy of missionState.enemies) {
+      if (enemy.destroyed) {
+        continue;
+      }
+      const distance = Math.hypot(
+        projectile.positionX - enemy.positionX,
+        projectile.positionZ - enemy.positionZ,
+      );
+      if (distance <= enemy.collisionRadius + projectile.radius) {
+        projectile.expired = true;
+        const effectiveDamage = Math.max(
+          1,
+          Math.round(projectile.damage * enemy.definition.machineGunResistance),
+        );
+        this.applyDamageToEnemy(missionState, enemy, effectiveDamage, frameEvents);
+        return;
+      }
+    }
+
+    for (const barrel of missionState.explosiveBarrels) {
+      if (barrel.destroyed) {
+        continue;
+      }
+      const distance = Math.hypot(
+        projectile.positionX - barrel.positionX,
+        projectile.positionZ - barrel.positionZ,
+      );
+      if (distance <= barrel.collisionRadius + projectile.radius) {
+        projectile.expired = true;
+        this.damageExplosiveBarrel(missionState, barrel, projectile.damage, frameEvents);
+        return;
+      }
+    }
+
+    for (const prisonCamp of missionState.prisonCamps) {
+      if (prisonCamp.destroyed) {
+        continue;
+      }
+      const distance = Math.hypot(
+        projectile.positionX - prisonCamp.positionX,
+        projectile.positionZ - prisonCamp.positionZ,
+      );
+      if (distance <= prisonCamp.collisionRadius + projectile.radius) {
+        projectile.expired = true;
+        // 拘押所钢筋结构对轻机枪有高抗性，鼓励玩家使用副武器炸毁。
+        const reducedDamage = Math.max(
+          1,
+          Math.round(projectile.damage * ENVIRONMENT_RULES.prisonCampMachineGunResistance),
+        );
+        this.damagePrisonCamp(missionState, prisonCamp, reducedDamage, frameEvents);
+        return;
+      }
+    }
+  }
+
+  /**
+   * 检测敌方弹幕是否命中玩家载具。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any>} projectile - 敌方弹体。
+   * @param {Array<Record<string, any>>} frameEvents - 事件输出列表。
+   * @returns {void}
+   */
+  checkEnemyBulletHitsPlayer(missionState, projectile, frameEvents) {
+    const vehicle = missionState.vehicle;
+    const distance = Math.hypot(
+      projectile.positionX - vehicle.positionX,
+      projectile.positionZ - vehicle.positionZ,
+    );
+    if (distance <= vehicle.profile.collisionRadius + projectile.radius) {
+      projectile.expired = true;
+      frameEvents.push({
+        kind: 'player_hit_requested',
+        damage: projectile.damage,
+        positionX: projectile.positionX,
+        positionZ: projectile.positionZ,
+      });
+    }
+  }
+
+  /**
+   * 检测飞行中的爆炸弹体是否直接撞上高大目标（炮台、BOSS、拘押所或油桶）。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any>} projectile - 爆炸弹体。
+   * @returns {boolean} 是否提前引爆。
+   */
+  checkExplosiveEarlyImpact(missionState, projectile) {
+    if (projectile.elapsedFlightSeconds < 0.08) {
+      return false;
+    }
+    for (const enemy of missionState.enemies) {
+      if (enemy.destroyed) {
+        continue;
+      }
+      const distance = Math.hypot(
+        projectile.positionX - enemy.positionX,
+        projectile.positionZ - enemy.positionZ,
+      );
+      if (distance <= enemy.collisionRadius + projectile.radius) {
+        return true;
+      }
+    }
+    for (const prisonCamp of missionState.prisonCamps) {
+      if (prisonCamp.destroyed) {
+        continue;
+      }
+      const distance = Math.hypot(
+        projectile.positionX - prisonCamp.positionX,
+        projectile.positionZ - prisonCamp.positionZ,
+      );
+      if (distance <= prisonCamp.collisionRadius + projectile.radius) {
+        return true;
+      }
+    }
+    for (const barrel of missionState.explosiveBarrels) {
+      if (barrel.destroyed) {
+        continue;
+      }
+      const distance = Math.hypot(
+        projectile.positionX - barrel.positionX,
+        projectile.positionZ - barrel.positionZ,
+      );
+      if (distance <= barrel.collisionRadius + projectile.radius) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 在指定世界坐标执行范围爆炸伤害，同时波及敌军、拘押所与周边油桶。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {number} centerX - 爆心横坐标。
+   * @param {number} centerZ - 爆心纵坐标。
+   * @param {number} blastRadius - 爆炸半径（米）。
+   * @param {number} damage - 爆炸满额伤害。
+   * @param {Array<Record<string, any>>} frameEvents - 事件输出列表。
+   * @returns {void}
+   */
+  detonateAtPoint(missionState, centerX, centerZ, blastRadius, damage, frameEvents) {
+    missionState.explosions.push({
+      id: ++missionState.serialCounter,
+      positionX: centerX,
+      positionZ: centerZ,
+      radius: blastRadius,
+      remainingSeconds: 0.42,
+      durationSeconds: 0.42,
+    });
+    frameEvents.push({
+      kind: 'explosion',
+      positionX: centerX,
+      positionZ: centerZ,
+      radius: blastRadius,
+    });
+
+    for (const enemy of missionState.enemies) {
+      if (enemy.destroyed) {
+        continue;
+      }
+      const distance = Math.hypot(enemy.positionX - centerX, enemy.positionZ - centerZ);
+      if (distance <= blastRadius + enemy.collisionRadius) {
+        this.applyDamageToEnemy(missionState, enemy, damage, frameEvents);
+      }
+    }
+
+    for (const prisonCamp of missionState.prisonCamps) {
+      if (prisonCamp.destroyed) {
+        continue;
+      }
+      const distance = Math.hypot(prisonCamp.positionX - centerX, prisonCamp.positionZ - centerZ);
+      if (distance <= blastRadius + prisonCamp.collisionRadius) {
+        this.damagePrisonCamp(missionState, prisonCamp, damage, frameEvents);
+      }
+    }
+
+    for (const barrel of missionState.explosiveBarrels) {
+      if (barrel.destroyed) {
+        continue;
+      }
+      const distance = Math.hypot(barrel.positionX - centerX, barrel.positionZ - centerZ);
+      if (distance <= blastRadius + barrel.collisionRadius) {
+        this.damageExplosiveBarrel(missionState, barrel, damage, frameEvents);
+      }
+    }
+  }
+
+  /**
+   * 三级破片导弹主弹爆开后，向左右垂直方向抛射两枚破片弹头。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any>} parentProjectile - 主导弹对象。
+   * @returns {void}
+   */
+  spawnClusterFragments(missionState, parentProjectile) {
+    const perpendicularX = -parentProjectile.directionZ;
+    const perpendicularZ = parentProjectile.directionX;
+    const sideMultipliers = [-1, 1];
+    const flightDurationSeconds =
+      WEAPON_RULES.clusterFragmentRange / WEAPON_RULES.clusterFragmentSpeed;
+
+    for (const sideMultiplier of sideMultipliers) {
+      missionState.projectiles.push({
+        id: ++missionState.serialCounter,
+        faction: 'player',
+        kind: 'cluster_fragment',
+        weaponLevel: parentProjectile.weaponLevel,
+        positionX: parentProjectile.positionX,
+        positionY: 1.0,
+        positionZ: parentProjectile.positionZ,
+        velocityX: perpendicularX * sideMultiplier * WEAPON_RULES.clusterFragmentSpeed,
+        velocityZ: perpendicularZ * sideMultiplier * WEAPON_RULES.clusterFragmentSpeed,
+        directionX: perpendicularX * sideMultiplier,
+        directionZ: perpendicularZ * sideMultiplier,
+        radius: 0.4,
+        damage: Math.round(parentProjectile.damage * WEAPON_RULES.clusterFragmentDamageRatio),
+        blastRadius: WEAPON_RULES.clusterFragmentBlastRadius,
+        arcHeight: 1.4,
+        elapsedFlightSeconds: 0,
+        flightDurationSeconds,
+        splitClusterCount: 0,
+        expired: false,
+      });
+    }
+  }
+
+  /**
+   * 扣减敌军生命值并在击毁时记分与广播事件。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any>} enemy - 敌军对象。
+   * @param {number} damage - 伤害值。
+   * @param {Array<Record<string, any>>} frameEvents - 事件输出列表。
+   * @returns {void}
+   */
+  applyDamageToEnemy(missionState, enemy, damage, frameEvents) {
+    if (enemy.destroyed) {
+      return;
+    }
+    enemy.hitPoints = Math.max(0, enemy.hitPoints - damage);
+    enemy.hitFlashRemainingSeconds = 0.14;
+    frameEvents.push({
+      kind: 'enemy_hit',
+      enemyId: enemy.id,
+      positionX: enemy.positionX,
+      positionZ: enemy.positionZ,
+    });
+    if (enemy.hitPoints <= 0) {
+      enemy.destroyed = true;
+      missionState.score += enemy.definition.scoreValue;
+      missionState.enemiesDestroyedCount += 1;
+      frameEvents.push({
+        kind: 'enemy_destroyed',
+        enemyId: enemy.id,
+        enemyTypeId: enemy.enemyTypeId,
+        behavior: enemy.behavior,
+        positionX: enemy.positionX,
+        positionZ: enemy.positionZ,
+        scoreGain: enemy.definition.scoreValue,
+      });
+    }
+  }
+
+  /**
+   * 损伤拘押所并在炸毁后触发释放幸存者事件。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any>} prisonCamp - 拘押所对象。
+   * @param {number} damage - 伤害值。
+   * @param {Array<Record<string, any>>} frameEvents - 事件输出列表。
+   * @returns {void}
+   */
+  damagePrisonCamp(missionState, prisonCamp, damage, frameEvents) {
+    if (prisonCamp.destroyed) {
+      return;
+    }
+    prisonCamp.hitPoints = Math.max(0, prisonCamp.hitPoints - damage);
+    if (prisonCamp.hitPoints <= 0) {
+      prisonCamp.destroyed = true;
+      missionState.score += SCORING_RULES.scorePerPrisonDestroyed;
+      frameEvents.push({
+        kind: 'prison_destroyed',
+        prisonCampId: prisonCamp.id,
+        positionX: prisonCamp.positionX,
+        positionZ: prisonCamp.positionZ,
+      });
+    }
+  }
+
+  /**
+   * 损伤油桶并在引爆后触发二次范围爆炸。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any>} barrel - 油桶对象。
+   * @param {number} damage - 伤害值。
+   * @param {Array<Record<string, any>>} frameEvents - 事件输出列表。
+   * @returns {void}
+   */
+  damageExplosiveBarrel(missionState, barrel, damage, frameEvents) {
+    if (barrel.destroyed) {
+      return;
+    }
+    barrel.hitPoints = Math.max(0, barrel.hitPoints - damage);
+    if (barrel.hitPoints <= 0) {
+      barrel.destroyed = true;
+      this.detonateAtPoint(
+        missionState,
+        barrel.positionX,
+        barrel.positionZ,
+        ENVIRONMENT_RULES.explosiveBarrelBlastRadius,
+        ENVIRONMENT_RULES.explosiveBarrelBlastDamage,
+        frameEvents,
+      );
+    }
+  }
+}

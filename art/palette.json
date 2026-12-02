@@ -1,0 +1,32 @@
+{
+  "version": "0.0.1.0",
+  "sky": {
+    "zenith": "#5a636c",
+    "horizon": "#9ba1a6",
+    "fog": "#878d92"
+  },
+  "terrain": {
+    "wastelandGround": "#6d655b",
+    "crackedRoad": "#494b4f",
+    "roadMarking": "#c4b28a",
+    "ruinConcrete": "#7b7873",
+    "steelWall": "#3f464e",
+    "hazardBarrel": "#b8402e",
+    "hazardStripe": "#e5b842"
+  },
+  "agency719": {
+    "jeepChassis": "#5d6856",
+    "armoredChassis": "#4a535e",
+    "redCloakAccent": "#b8322c",
+    "warmBeacon": "#f5c451",
+    "survivorCloth": "#e6c373",
+    "captainCloth": "#d94336"
+  },
+  "apocalypse": {
+    "machineArmor": "#23272e",
+    "machineTrim": "#454c57",
+    "sensorNeonBlue": "#37c8ff",
+    "threatCrimson": "#e83b3b",
+    "fortressCore": "#ff5e3a"
+  }
+}

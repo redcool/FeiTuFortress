@@ -1,0 +1,9 @@
+﻿id,nameZh,behavior,maximumHitPoints,moveSpeed,preferredDistance,patrolHalfSpan,collisionRadius,activationDistance,attackRange,attackCooldownSeconds,enragedHealthRatio,enragedAttackCooldownSeconds,contactDamage,projectileSpeed,projectileDamage,projectileRadius,burstCount,burstSpreadRadians,pulseProjectileCount,fanProjectileCount,enragedFanProjectileCount,fanSpreadRadians,summonCooldownSeconds,summonEnemyId,machineGunResistance,scoreValue
+string,string,string,int32,float32,float32,float32,float32,float32,float32,float32,float32,float32,int32,float32,int32,float32,int32,float32,int32,int32,int32,float32,float32,string,float32,int32
+#敌军编号,中文名称,行为类型,最大生命值,移动速度,偏好交战距离,巡逻半幅,碰撞半径,激活警戒距离,攻击射程,攻击冷却(秒),狂暴血量比例,狂暴冷却(秒),近战撞击伤害,弹速,单发弹伤,弹体半径,点射发数,点射散布弧度,脉冲弹数,扇形弹幕数,狂暴扇形弹数,扇形张角弧度,召唤冷却(秒),召唤单位编号,机枪受伤害倍率,击毁积分
+steel_fang_hound,钢牙猎犬,chaser,28,8.4,0,0,1.05,32,2.1,0.95,0,0,14,0,0,0,0,0,0,0,0,0,0,,1,120
+gunner_hunter,轻机枪猎头,skirmisher,48,5.2,13,0,1.15,34,22,1.45,0,0,0,20,11,0.32,3,0.14,0,0,0,0,0,,1,180
+radar_spider,雷达蜘蛛,patrol_pulse,40,4.6,0,7,1.2,36,23,1.9,0,0,0,16.5,12,0.38,0,0,4,0,0,0,0,,0.9,200
+cannon_turret,固定加农炮台,turret,85,0,0,0,1.8,34,27,2.05,0,0,0,19,18,0.48,0,0,0,0,0,0,0,,0.45,320
+fortress_side_turret,要塞重炮塔,turret,140,0,0,0,2.1,42,32,1.85,0,0,0,21,16,0.5,0,0,0,0,0,0,0,,0.4,450
+prototype_eradicator_boss,天启原型抹杀者 SRU-PROTO,fortress_boss,520,4.2,0,11,2.8,38,34,1.75,0.45,1.15,0,21.5,16,0.5,0,0,0,5,7,0.85,9.5,steel_fang_hound,0.55,1800
