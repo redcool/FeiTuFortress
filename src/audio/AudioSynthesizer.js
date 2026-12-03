@@ -106,6 +106,30 @@ export class AudioSynthesizer {
         waveform: 'triangle',
         peakGain: 0.065,
       });
+    } else if (domainEvent.kind === 'missile_salvo_fired') {
+      this.audioEngine.playTone({
+        startFrequency: 420,
+        endFrequency: 160,
+        durationSeconds: 0.26,
+        waveform: 'sawtooth',
+        peakGain: 0.075,
+      });
+    } else if (domainEvent.kind === 'melee_ram_impact') {
+      this.audioEngine.playTone({
+        startFrequency: 185,
+        endFrequency: 55,
+        durationSeconds: 0.16,
+        waveform: 'square',
+        peakGain: 0.08,
+      });
+    } else if (domainEvent.kind === 'route_gates_opened') {
+      this.audioEngine.playTone({
+        startFrequency: 340,
+        endFrequency: 720,
+        durationSeconds: 0.25,
+        waveform: 'sine',
+        peakGain: 0.055,
+      });
     } else if (domainEvent.kind === 'mission_finished') {
       this.audioEngine.playTone({
         startFrequency: domainEvent.outcome === 'victory' ? 523 : 220,

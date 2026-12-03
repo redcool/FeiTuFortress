@@ -314,7 +314,7 @@ test('战场 3D 粒子与曳光特效系统：各类战斗与营救事件均能�
 });
 
 test('战局内三选一战术强化：交付 3 名幸存者触发空投，联装机枪实现双发齐射，复合装甲提升上限', () => {
-  assert.equal(UPGRADE_CATALOG.length, 6, 'upgrades.csv 应编译出 6 张战术强化卡');
+  assert.equal(UPGRADE_CATALOG.length, 8, 'upgrades.csv 应编译出 8 张战术强化卡');
   const orchestrator = new GameOrchestrator({ silentLogs: true });
   orchestrator.startMission();
 
@@ -422,4 +422,145 @@ test('第四与第五战区加载及战绩持久化：平川地铁枢纽与长�
     false,
     '战败战区不应记入已解放战区清单',
   );
+});
+
+test('v0.1.0.0 基地三线改装、能量核心负重与双层护甲：外挂装甲板优先承伤，应急续命核心生效', () => {
+  const orchestrator = new GameOrchestrator({
+    silentLogs: true,
+    gameMode: 'roguelite',
+    ignoreStorage: true,
+  });
+
+  const beforeGarage = orchestrator.getGarageSnapshot();
+  assert.equal(beforeGarage.alloy, 120);
+  assert.equal(beforeGarage.equippedCore.id, 'liquid_fuel_core');
+  assert.equal(beforeGarage.equippedCore.fuelNameZh, '固态燃料块');
+
+  // 升级基地装备线“外挂装甲挂载架”与能量核心等级
+  const armorUp = orchestrator.upgradeBaseItem('composite_armor_rack');
+  assert.equal(armorUp.upgraded, true);
+  assert.equal(armorUp.newLevel, 1);
+
+  const coreUp = orchestrator.upgradeEquippedEnergyCore();
+  assert.equal(coreUp.upgraded, true);
+  assert.equal(coreUp.newLevel, 2);
+
+  const afterGarage = orchestrator.getGarageSnapshot();
+  assert.ok(
+    afterGarage.loadPreview.capacityTons > beforeGarage.loadPreview.capacityTons,
+    '升级能量核心应直接提高总负重上限（吨）',
+  );
+
+  // 验证《重装机兵》双层防御：先扣外挂装甲板，装甲板归零后再扣车体耐久
+  orchestrator.startMission();
+  const vehicle = orchestrator.missionState.vehicle;
+  const initialPlates = vehicle.armorPlates;
+  const initialHull = vehicle.hitPoints;
+  assert.equal(initialPlates, 85, '初始 60 + 1 级外挂装甲挂载架 25 应等于 85');
+
+  orchestrator.processCollectedEvents([
+    { kind: 'player_hit_requested', damage: 30, positionX: 0, positionZ: 0 },
+  ]);
+  assert.equal(vehicle.armorPlates, 55, '30 点伤害应全部由外挂装甲板吸收');
+  assert.equal(vehicle.hitPoints, initialHull, '外挂装甲板未归零前车体本体耐久不应扣减');
+
+  vehicle.invulnerableRemainingSeconds = 0;
+  vehicle.emergencyRevivesRemaining = 1;
+  orchestrator.processCollectedEvents([
+    { kind: 'player_hit_requested', damage: 999, positionX: 0, positionZ: 0 },
+  ]);
+  assert.equal(orchestrator.missionState.phase, 'playing', '持有应急续命核心时濒死应触发保命复活');
+  assert.ok(vehicle.hitPoints > 0 && vehicle.emergencyRevivesRemaining === 0);
+});
+
+test('v0.1.0.0 零弹窗 8 房肉鸽闭环：清房落地 3 选 1 底座防误触拾取 → 开北侧 3 闸门 → 跨房切入与结算带回', () => {
+  const orchestrator = new GameOrchestrator({
+    silentLogs: true,
+    gameMode: 'roguelite',
+    ignoreStorage: true,
+  });
+  assert.equal(orchestrator.runState.currentRoomNumber, 1);
+  assert.equal(orchestrator.runState.totalRooms, 8);
+  orchestrator.startMission();
+
+  // 清空第 1 房全部敌军 → 自动在地面空投 3 座实体强化底座（绝不暂停弹框）
+  for (const enemy of orchestrator.missionState.enemies) {
+    enemy.destroyed = true;
+  }
+  orchestrator.stepSimulation(createDriveInput(), 0.02);
+  assert.equal(orchestrator.missionState.phase, 'playing', 'Roguelite 清房应保持 playing 零弹窗');
+  assert.equal(orchestrator.missionState.groundPedestals.length, 3, '地面应空投 3 座强化底座');
+
+  // 将车开到第 1 座底座正上方：前 0.5 秒处于落地保护期，不应误触拾取
+  const firstPedestal = orchestrator.missionState.groundPedestals[0];
+  const vehicle = orchestrator.missionState.vehicle;
+  vehicle.positionX = firstPedestal.positionX;
+  vehicle.positionZ = firstPedestal.positionZ;
+
+  for (let stepIndex = 0; stepIndex < 20; stepIndex += 1) {
+    orchestrator.stepSimulation(createDriveInput(), 0.02);
+  }
+  assert.equal(firstPedestal.consumed, false, '0.6s 落地展开保护期内不应被漂移误触拾取');
+
+  // 保护期结束并悬停满 0.35s 确认圈后：自动吸收强化并开启北侧 3 道战区闸门
+  for (let stepIndex = 0; stepIndex < 45; stepIndex += 1) {
+    orchestrator.stepSimulation(createDriveInput(), 0.02);
+  }
+  assert.equal(firstPedestal.consumed, true, '悬停读条满后应自动拾取该强化底座');
+  assert.equal(orchestrator.missionState.routeGates.length, 3, '拾取后北侧应开启 3 道路线闸门');
+
+  // 开车驶入第 2 道闸门 → 无缝切入房间 2 并保留已获得强化
+  const chosenGate = orchestrator.missionState.routeGates[1];
+  vehicle.positionX = chosenGate.positionX;
+  vehicle.positionZ = chosenGate.positionZ;
+  orchestrator.stepSimulation(createDriveInput(), 0.02);
+
+  assert.equal(orchestrator.runState.currentRoomNumber, 2, '驶入北侧闸门应直接切入房间 2');
+  assert.equal(orchestrator.missionState.phase, 'playing');
+  assert.ok(
+    Object.keys(orchestrator.missionState.vehicle.upgradeStacks).length >= 1,
+    '跨房推进应保留已拾取的强化构筑',
+  );
+});
+
+test('v0.1.0.0 大炮/近战互斥槽与生存优先追踪导弹：近战电锯撞击伤敌，导弹锁定最高危目标', () => {
+  const orchestrator = new GameOrchestrator({
+    silentLogs: true,
+    gameMode: 'roguelite',
+    ignoreStorage: true,
+  });
+  orchestrator.setPrimaryHeavySlot('melee');
+  orchestrator.startMission();
+
+  const vehicle = orchestrator.missionState.vehicle;
+  assert.equal(vehicle.primaryHeavySlot, 'melee');
+  const enemy = orchestrator.missionState.enemies[0];
+  const initialEnemyHitPoints = enemy.hitPoints;
+  vehicle.positionX = enemy.positionX;
+  vehicle.positionZ = enemy.positionZ + 1.0;
+  vehicle.velocityZ = -12;
+
+  const events = orchestrator.stepSimulation(createDriveInput({ moveZ: -1 }), 0.02);
+  assert.ok(
+    events.some(eventItem => eventItem.kind === 'melee_ram_impact'),
+    '装配近战冲撞槽后高速贴身应触发电锯冲撞伤害',
+  );
+  assert.ok(enemy.hitPoints < initialEnemyHitPoints || enemy.destroyed);
+
+  // 测试导弹生存优先索敌：部署固定炮台（高危）与普通猎犬，验证导弹必锁炮台并一次发射 3 发追踪弹
+  orchestrator.setPrimaryHeavySlot('cannon');
+  orchestrator.resetMission('playing');
+  const bossOrTurret = orchestrator.missionState.enemies[0];
+  bossOrTurret.behavior = 'fortress_boss';
+  bossOrTurret.nameZh = '高危原型抹杀者';
+  bossOrTurret.positionX = 0;
+  bossOrTurret.positionZ = orchestrator.missionState.vehicle.positionZ - 20;
+
+  const fired = orchestrator.triggerMissileSalvo();
+  assert.equal(fired, true, '手动触发导弹大招应成功发射');
+  const homingMissiles = orchestrator.missionState.projectiles.filter(
+    projectile => projectile.kind === 'homing_missile',
+  );
+  assert.equal(homingMissiles.length, 3, '单次导弹齐射应射出 3 发追踪导弹');
+  assert.equal(homingMissiles[0].targetEnemyId, bossOrTurret.id, '追踪导弹应严格锁定最高危敌军');
 });

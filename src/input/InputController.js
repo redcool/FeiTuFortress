@@ -48,6 +48,10 @@ export class InputController {
           this.callbacks.onQuickRestart?.();
           return;
         }
+        if (keyboardEvent.code === 'Space') {
+          this.callbacks.onFireMissileSalvo?.();
+          return;
+        }
       }
       this.pressedKeys.add(keyboardEvent.code);
     });

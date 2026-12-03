@@ -1,0 +1,10 @@
+﻿id,nameZh,tier,tierLabelZh,fuelId,fuelNameZh,baseLoadTons,loadPerLevelTons,baseSpeedScale,unlockAlloyCost,upgradeAlloyBase,upgradeFuelBase,maxLevel,passiveTraitZh
+string,string,int32,string,string,string,float32,float32,float32,int32,int32,int32,int32,string
+#核心编号,中文名称,科技阶层,阶层标签,燃料编号,对应掉落燃料名,基础负载(吨),每级增载(吨),基础动力倍率,解锁合金,升级基准合金,升级基准燃料,最高等级,特性说明
+liquid_fuel_core,液体燃料核心,1,T1 初始动力,solid_fuel_block,固态燃料块,10.0,1.2,1.00,0,35,6,5,起步门槛最低，负载与升级空间有限
+high_energy_battery,高能金属电池,2,T2 进阶电驱,high_energy_cell,高能电芯,14.5,1.8,1.08,140,60,8,8,电驱加速响应更快，中期主力核心
+thorium_fission_core,钍基熔盐裂变堆,3,T3 核能裂变,thorium_fuel_rod,钍基燃料棒,20.0,2.6,1.14,320,95,12,12,固有安全防熔毁，停驻过载无热衰减且增伤额外+12%
+uranium_fast_breeder,铀238钠冷快堆,3,T3 核能裂变,uranium_fuel_rod,铀-238燃料棒,22.0,3.0,1.15,460,115,14,15,快中子增殖：击毁天启敌军额外回收20%能量燃料
+plutonium_mox_core,钚239增殖核心,3,T3 核能裂变,plutonium_fuel_rod,钚-239燃料棒,24.5,3.4,1.17,620,140,16,18,高密度裂变输出，重炮与近战冲撞基础伤害+10%
+deuterium_fusion_core,氘氚可控聚变堆,4,T4 核能聚变,deuterium_capsule,氘氚聚变胶囊,32.0,4.5,1.22,980,190,22,99,终局聚变动力，无限升级空间，负载充裕带来极致速度
+helium3_fusion_core,氦3无中子聚变堆,4,T4 核能聚变,helium3_capsule,氦-3聚变胶囊,38.0,5.5,1.26,1600,260,28,99,零辐射损伤终极核芯，每房自动回复15点外挂装甲板

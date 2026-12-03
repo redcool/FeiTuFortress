@@ -27,9 +27,24 @@ export class VehicleController {
       0,
       vehicle.explosiveCooldownRemainingSeconds - deltaSeconds,
     );
+    vehicle.missileCooldownRemainingSeconds = Math.max(
+      0,
+      (vehicle.missileCooldownRemainingSeconds ?? 0) - deltaSeconds,
+    );
+    vehicle.meleeRamCooldownRemainingSeconds = Math.max(
+      0,
+      (vehicle.meleeRamCooldownRemainingSeconds ?? 0) - deltaSeconds,
+    );
+    vehicle.turboBoostRemainingSeconds = Math.max(
+      0,
+      (vehicle.turboBoostRemainingSeconds ?? 0) - deltaSeconds,
+    );
 
     const moveVector = this.normalizeDirection(inputSnapshot.moveX, inputSnapshot.moveZ);
-    const speed = vehicle.profile.moveSpeed;
+    const loadMultiplier = vehicle.loadSpeedMultiplier ?? 1.0;
+    const tacticalSpeedMultiplier = vehicle.tacticalModifiers?.speedBonusMultiplier ?? 1.0;
+    const turboMultiplier = vehicle.turboBoostRemainingSeconds > 0 ? 1.24 : 1.0;
+    const speed = vehicle.profile.moveSpeed * loadMultiplier * tacticalSpeedMultiplier * turboMultiplier;
     const targetVelocityX = moveVector.directionX * speed;
     const targetVelocityZ = moveVector.directionZ * speed;
 
@@ -91,19 +106,49 @@ export class VehicleController {
   }
 
   /**
-   * 对玩家载具施加伤害并触发短暂受击无敌帧。
+   * 对玩家载具施加伤害（重装机兵双层防御：先扣外挂装甲板，归零后再扣车体本体耐久，支持应急续命核心）。
    * @param {Record<string, any>} missionState - 战局状态。
    * @param {number} damageAmount - 伤害值。
-   * @returns {{ applied: boolean, destroyed: boolean }} 受伤结算结果。
+   * @returns {{ applied: boolean, destroyed: boolean, absorbedByArmor: number, emergencyRevived: boolean }} 受伤结算结果。
    */
   applyDamageToVehicle(missionState, damageAmount) {
     const vehicle = missionState.vehicle;
     if (vehicle.invulnerableRemainingSeconds > 0 || vehicle.hitPoints <= 0) {
-      return { applied: false, destroyed: false };
+      return { applied: false, destroyed: false, absorbedByArmor: 0, emergencyRevived: false };
     }
-    vehicle.hitPoints = Math.max(0, vehicle.hitPoints - damageAmount);
-    vehicle.invulnerableRemainingSeconds = SIMULATION_RULES.playerInvulnerabilitySeconds;
-    return { applied: true, destroyed: vehicle.hitPoints <= 0 };
+    let remainingDamage = Math.max(0, damageAmount);
+    let absorbedByArmor = 0;
+
+    if ((vehicle.armorPlates ?? 0) > 0) {
+      absorbedByArmor = Math.min(vehicle.armorPlates, remainingDamage);
+      vehicle.armorPlates = Math.max(0, vehicle.armorPlates - absorbedByArmor);
+      remainingDamage -= absorbedByArmor;
+    }
+
+    if (remainingDamage > 0) {
+      vehicle.hitPoints = Math.max(0, vehicle.hitPoints - remainingDamage);
+    }
+
+    let emergencyRevived = false;
+    if (vehicle.hitPoints <= 0 && (vehicle.emergencyRevivesRemaining ?? 0) > 0) {
+      vehicle.emergencyRevivesRemaining -= 1;
+      vehicle.hitPoints = Math.round(vehicle.maximumHitPoints * 0.4);
+      vehicle.armorPlates = Math.min(
+        vehicle.maximumArmorPlates ?? 0,
+        (vehicle.armorPlates ?? 0) + 25,
+      );
+      vehicle.invulnerableRemainingSeconds = 2.0;
+      emergencyRevived = true;
+    } else {
+      vehicle.invulnerableRemainingSeconds = SIMULATION_RULES.playerInvulnerabilitySeconds;
+    }
+
+    return {
+      applied: true,
+      destroyed: vehicle.hitPoints <= 0,
+      absorbedByArmor,
+      emergencyRevived,
+    };
   }
 
   /**

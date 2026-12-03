@@ -736,6 +736,14 @@ export class MeshFactory {
         this.materials.playerExplosive,
       );
     }
+    if (projectile.kind === 'homing_missile') {
+      const missileMesh = new THREE.Mesh(
+        new THREE.ConeGeometry(0.32, 1.35, 8),
+        new THREE.MeshBasicMaterial({ color: '#ff5252' }),
+      );
+      missileMesh.rotation.x = Math.PI * 0.5;
+      return missileMesh;
+    }
     return new THREE.Mesh(
       new THREE.SphereGeometry(projectile.radius, 8, 8),
       this.materials.enemyShell,

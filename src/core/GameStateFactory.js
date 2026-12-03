@@ -2,36 +2,48 @@
  * 游戏状态工厂。
  * 原因：将关卡初始状态的装配逻辑独立成纯数据工厂，便于开局、重开与单元测试复用。
  */
-import { ENVIRONMENT_RULES, RESCUE_RULES } from '../generated/GameTuning.js';
+import { ENVIRONMENT_RULES, RESCUE_RULES, ROGUELITE_RULES } from '../generated/GameTuning.js';
 import { findEnemyDefinitionById } from '../generated/EnemyCatalog.js';
 import { findLevelByIndex } from '../generated/LevelCatalog.js';
 import { DEFAULT_VEHICLE_ID, findVehicleById } from '../generated/VehicleCatalog.js';
 
 export class GameStateFactory {
   /**
-   * 根据关卡索引与载具编号构建完整的初始战局状态。
+   * 根据关卡索引与载具编号构建完整的初始战局状态（支持经典战区与 Roguelite 房间定义）。
    * @param {number} levelIndex - 关卡索引（从 0 开始）。
    * @param {string} [vehicleId] - 玩家选择的 719 载具编号。
-   * @returns {Record<string, unknown>} 可直接进入模拟循环的战局状态对象。
+   * @param {{ customLevelDefinition?: Record<string, any> | null, garageSnapshot?: Record<string, any> | null, carryOverVehicle?: Record<string, any> | null, gameMode?: 'classic' | 'roguelite' }} [options] - 扩展装配参数。
+   * @returns {Record<string, any>} 可直接进入模拟循环的战局状态对象。
    */
-  createMissionState(levelIndex, vehicleId = DEFAULT_VEHICLE_ID) {
-    const levelDefinition = findLevelByIndex(levelIndex);
+  createMissionState(levelIndex, vehicleId = DEFAULT_VEHICLE_ID, options = {}) {
+    const levelDefinition = options.customLevelDefinition ?? findLevelByIndex(levelIndex);
     const vehicleProfile = findVehicleById(vehicleId);
+    const gameMode = options.gameMode ?? 'classic';
 
     return {
       phase: 'ready',
+      gameMode,
       elapsedSeconds: 0,
       serialCounter: 1,
       levelIndex,
       levelDefinition,
-      score: 0,
+      score: options.carryOverVehicle?.score ?? 0,
       enemiesDestroyedCount: 0,
       totalSurvivorsInLevel: this.countTotalSurvivors(levelDefinition.prisonCamps),
       rescuedSurvivorsCount: 0,
+      roomCleared: false,
+      roomRescuedCount: 0,
+      groundPedestals: [],
+      routeGates: [],
       pendingBannerText: levelDefinition.nameZh,
       pendingBannerRemainingSeconds: 2.8,
       pendingUpgradeChoices: [],
-      vehicle: this.createVehicleState(levelDefinition, vehicleProfile),
+      vehicle: this.createVehicleState(
+        levelDefinition,
+        vehicleProfile,
+        options.garageSnapshot ?? null,
+        options.carryOverVehicle ?? null,
+      ),
       obstacles: this.createObstacleStates(levelDefinition.obstacles),
       explosiveBarrels: this.createBarrelStates(levelDefinition.explosiveBarrels),
       prisonCamps: this.createPrisonCampStates(levelDefinition.prisonCamps),
@@ -58,12 +70,38 @@ export class GameStateFactory {
   }
 
   /**
-   * 构建玩家载具初始状态。
-   * @param {Record<string, any>} levelDefinition - 关卡定义。
+   * 构建玩家载具初始状态（支持接入基地三线加成、外挂装甲板、大炮/近战槽、导弹次数与跨房继承）。
+   * @param {Record<string, any>} levelDefinition - 关卡或房间定义。
    * @param {Record<string, any>} vehicleProfile - 载具配置。
-   * @returns {Record<string, unknown>} 载具运行时状态。
+   * @param {Record<string, any> | null} [garageSnapshot] - 基地档案快照（经典模式为 null）。
+   * @param {Record<string, any> | null} [carryOverVehicle] - 跨房间继承的载具状态。
+   * @returns {Record<string, any>} 载具运行时状态。
    */
-  createVehicleState(levelDefinition, vehicleProfile) {
+  createVehicleState(levelDefinition, vehicleProfile, garageSnapshot = null, carryOverVehicle = null) {
+    const bonuses = garageSnapshot?.bonuses ?? null;
+    const baseArmorMax = garageSnapshot
+      ? ROGUELITE_RULES.defaultArmorPlates + (bonuses?.startingArmorPlatesBonus ?? 0)
+      : 0;
+    const maximumArmorPlates = carryOverVehicle?.maximumArmorPlates ?? baseArmorMax;
+    const startingArmorPlates = carryOverVehicle
+      ? Math.min(maximumArmorPlates, carryOverVehicle.armorPlates + (bonuses?.roomArmorRegen ?? 0))
+      : baseArmorMax;
+
+    const baseModifiers = {
+      machineGunProjectileCount: 1,
+      machineGunDamageMultiplier: 1.0 + (bonuses?.machineGunDamageBonus ?? 0),
+      explosiveCooldownMultiplier: Math.max(0.45, 1.0 - (bonuses?.heavyCooldownReduction ?? 0)),
+      explosiveDamageMultiplier: 1.0 + (bonuses?.explosiveDamageBonus ?? 0),
+      explosiveRadiusMultiplier: 1.0,
+      rescueDetectScale: 1.0 + (bonuses?.rescueEfficiencyBonus ?? 0),
+      survivorSpeedScale: 1.0 + (bonuses?.rescueEfficiencyBonus ?? 0) * 0.65,
+      bonusKillCooldownRefundSeconds: 0,
+      meleeRamDamageMultiplier: 1.0 + (bonuses?.meleeRamBonus ?? 0),
+      speedBonusMultiplier: 1.0,
+      coreOverchargeDamageBonus: bonuses?.coreOverchargeDamageBonus ?? 0,
+      turboDurationSeconds: 2.0 + (bonuses?.turboDurationBonus ?? 0),
+    };
+
     return {
       profile: vehicleProfile,
       positionX: levelDefinition.spawnPoint.positionX,
@@ -73,27 +111,37 @@ export class GameStateFactory {
       headingRadians: 0,
       aimDirectionX: 0,
       aimDirectionZ: -1,
-      hitPoints: vehicleProfile.maximumHitPoints,
-      maximumHitPoints: vehicleProfile.maximumHitPoints,
+      hitPoints: carryOverVehicle?.hitPoints ?? vehicleProfile.maximumHitPoints,
+      maximumHitPoints: carryOverVehicle?.maximumHitPoints ?? vehicleProfile.maximumHitPoints,
+      armorPlates: startingArmorPlates,
+      maximumArmorPlates,
+      emergencyRevivesRemaining:
+        carryOverVehicle?.emergencyRevivesRemaining ?? Math.floor(bonuses?.emergencyReviveCharges ?? 0),
+      primaryHeavySlot:
+        carryOverVehicle?.primaryHeavySlot ?? garageSnapshot?.primaryHeavySlot ?? 'cannon',
+      missileCharges: carryOverVehicle?.missileCharges ?? ROGUELITE_RULES.missileDefaultCharges,
+      missileCooldownRemainingSeconds: 0,
+      missileAutoFire: garageSnapshot?.missileAutoFire ?? false,
+      meleeRamCooldownRemainingSeconds: 0,
+      turboBoostRemainingSeconds: 0,
+      loadSpeedMultiplier: garageSnapshot?.loadPreview?.speedMultiplier ?? 1.0,
+      loadUsedTons: garageSnapshot?.loadPreview?.usedTons ?? 0,
+      loadCapacityTons: garageSnapshot?.loadPreview?.capacityTons ?? 10,
+      overloaded: Boolean(garageSnapshot?.loadPreview?.overloaded),
       invulnerableRemainingSeconds: 0,
       machineGunCooldownRemainingSeconds: 0,
       explosiveCooldownRemainingSeconds: 0,
-      explosiveWeaponLevel: 1,
+      explosiveWeaponLevel: carryOverVehicle?.explosiveWeaponLevel ?? 1,
       stationarySeconds: 0,
       isBracingStationary: false,
       explosiveOvercharged: false,
       lockedMachineGunTarget: null,
       lockedExplosiveTarget: null,
-      upgradeStacks: {},
-      tacticalModifiers: {
-        machineGunProjectileCount: 1,
-        explosiveCooldownMultiplier: 1.0,
-        explosiveDamageMultiplier: 1.0,
-        explosiveRadiusMultiplier: 1.0,
-        rescueDetectScale: 1.0,
-        survivorSpeedScale: 1.0,
-        bonusKillCooldownRefundSeconds: 0,
-      },
+      lockedMissileTarget: null,
+      upgradeStacks: carryOverVehicle ? { ...carryOverVehicle.upgradeStacks } : {},
+      tacticalModifiers: carryOverVehicle
+        ? { ...carryOverVehicle.tacticalModifiers }
+        : baseModifiers,
       carriedSurvivors: [],
       unloadTimerSeconds: 0,
       tiltRollRadians: 0,

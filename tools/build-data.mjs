@@ -94,6 +94,7 @@ async function buildGameTuningModule() {
     'export const RESCUE_RULES = GAME_TUNING.rescue;',
     'export const ENVIRONMENT_RULES = GAME_TUNING.environment;',
     'export const SCORING_RULES = GAME_TUNING.scoring;',
+    'export const ROGUELITE_RULES = GAME_TUNING.roguelite;',
     '',
   ].join('\n');
 
@@ -243,6 +244,145 @@ async function buildUpgradeCatalogModule() {
 }
 
 /**
+ * 构建 EnergyCoreCatalog.js（运行期解码 energy_cores.bin）。
+ * @returns {Promise<{ count: number, bytes: number }>}
+ */
+async function buildEnergyCoreCatalogModule() {
+  const compiled = await compileTableToBinaryFile('energy_cores');
+  const sourceCode = [
+    generatedBanner,
+    "import { decodeBase64ToBytes, decodeBinaryTable } from '../../vendor/FTCommonTools/csv-binary-table/BinaryTableCodec.js';",
+    '',
+    `export const ENERGY_CORES_BINARY_BASE64 = ${JSON.stringify(compiled.base64Text)};`,
+    '',
+    'function decodeEnergyCoreCatalog() {',
+    '  const table = decodeBinaryTable(decodeBase64ToBytes(ENERGY_CORES_BINARY_BASE64));',
+    '  return Object.freeze(table.rows);',
+    '}',
+    '',
+    'export const ENERGY_CORE_CATALOG = decodeEnergyCoreCatalog();',
+    'export const DEFAULT_ENERGY_CORE_ID = ENERGY_CORE_CATALOG[0].id;',
+    '',
+    '/**',
+    ' * 按编号查找能量核心配置，找不到时回退到初始液体燃料核心。',
+    ' * @param {string} coreId - 能量核心编号。',
+    ' * @returns {Record<string, any>}',
+    ' */',
+    'export function findEnergyCoreById(coreId) {',
+    '  return ENERGY_CORE_CATALOG.find(item => item.id === coreId) ?? ENERGY_CORE_CATALOG[0];',
+    '}',
+    '',
+  ].join('\n');
+
+  await writeFile(path.join(generatedDirectory, 'EnergyCoreCatalog.js'), sourceCode, 'utf8');
+  return { count: compiled.rowCount, bytes: compiled.binaryBytes.byteLength };
+}
+
+/**
+ * 构建 BaseUpgradeCatalog.js（运行期解码 base_upgrades.bin）。
+ * @returns {Promise<{ count: number, bytes: number }>}
+ */
+async function buildBaseUpgradeCatalogModule() {
+  const compiled = await compileTableToBinaryFile('base_upgrades');
+  const sourceCode = [
+    generatedBanner,
+    "import { decodeBase64ToBytes, decodeBinaryTable } from '../../vendor/FTCommonTools/csv-binary-table/BinaryTableCodec.js';",
+    '',
+    `export const BASE_UPGRADES_BINARY_BASE64 = ${JSON.stringify(compiled.base64Text)};`,
+    '',
+    'function decodeBaseUpgradeCatalog() {',
+    '  const table = decodeBinaryTable(decodeBase64ToBytes(BASE_UPGRADES_BINARY_BASE64));',
+    '  return Object.freeze(table.rows);',
+    '}',
+    '',
+    'export const BASE_UPGRADE_CATALOG = decodeBaseUpgradeCatalog();',
+    '',
+    '/**',
+    ' * 按编号查找基地养成项目。',
+    ' * @param {string} upgradeId - 基地养成项目编号。',
+    ' * @returns {Record<string, any> | null}',
+    ' */',
+    'export function findBaseUpgradeById(upgradeId) {',
+    '  return BASE_UPGRADE_CATALOG.find(item => item.id === upgradeId) ?? null;',
+    '}',
+    '',
+  ].join('\n');
+
+  await writeFile(path.join(generatedDirectory, 'BaseUpgradeCatalog.js'), sourceCode, 'utf8');
+  return { count: compiled.rowCount, bytes: compiled.binaryBytes.byteLength };
+}
+
+/**
+ * 构建 ChassisWeaponCatalog.js（运行期解码 chassis_weapons.bin）。
+ * @returns {Promise<{ count: number, bytes: number }>}
+ */
+async function buildChassisWeaponCatalogModule() {
+  const compiled = await compileTableToBinaryFile('chassis_weapons');
+  const sourceCode = [
+    generatedBanner,
+    "import { decodeBase64ToBytes, decodeBinaryTable } from '../../vendor/FTCommonTools/csv-binary-table/BinaryTableCodec.js';",
+    '',
+    `export const CHASSIS_WEAPONS_BINARY_BASE64 = ${JSON.stringify(compiled.base64Text)};`,
+    '',
+    'function decodeChassisWeaponCatalog() {',
+    '  const table = decodeBinaryTable(decodeBase64ToBytes(CHASSIS_WEAPONS_BINARY_BASE64));',
+    '  const bySlot = {};',
+    '  for (const row of table.rows) {',
+    '    bySlot[row.slot] = row;',
+    '  }',
+    '  return { list: Object.freeze(table.rows), bySlot: Object.freeze(bySlot) };',
+    '}',
+    '',
+    'const DECODED_CHASSIS_WEAPONS = decodeChassisWeaponCatalog();',
+    'export const CHASSIS_WEAPON_CATALOG = DECODED_CHASSIS_WEAPONS.list;',
+    'export const CHASSIS_WEAPON_BY_SLOT = DECODED_CHASSIS_WEAPONS.bySlot;',
+    '',
+  ].join('\n');
+
+  await writeFile(path.join(generatedDirectory, 'ChassisWeaponCatalog.js'), sourceCode, 'utf8');
+  return { count: compiled.rowCount, bytes: compiled.binaryBytes.byteLength };
+}
+
+/**
+ * 构建 RoomTemplateCatalog.js（读取 Roguelite 8 房章节模板 room_templates.json）。
+ * @returns {Promise<{ chapterCount: number, templateCount: number }>}
+ */
+async function buildRoomTemplateCatalogModule() {
+  const rawTemplates = await readFile(path.join(dataDirectory, 'room_templates.json'), 'utf8');
+  const parsed = JSON.parse(rawTemplates);
+  const sourceCode = [
+    generatedBanner,
+    `export const ROGUELITE_CHAPTERS = Object.freeze(${JSON.stringify(parsed.chapters, null, 2)});`,
+    `export const ROOM_TEMPLATES = Object.freeze(${JSON.stringify(parsed.templates, null, 2)});`,
+    '',
+    '/**',
+    ' * 按章节索引获取章节主题配置。',
+    ' * @param {number} chapterIndex - 章节索引（从 0 开始）。',
+    ' * @returns {Record<string, any>}',
+    ' */',
+    'export function findChapterByIndex(chapterIndex) {',
+    '  return ROGUELITE_CHAPTERS[chapterIndex] ?? ROGUELITE_CHAPTERS[0];',
+    '}',
+    '',
+    '/**',
+    ' * 按模板编号获取房间空间模板。',
+    ' * @param {string} templateId - 模板唯一编号。',
+    ' * @returns {Record<string, any>}',
+    ' */',
+    'export function findRoomTemplateById(templateId) {',
+    '  return ROOM_TEMPLATES[templateId] ?? ROOM_TEMPLATES.standard_corridor;',
+    '}',
+    '',
+  ].join('\n');
+
+  await writeFile(path.join(generatedDirectory, 'RoomTemplateCatalog.js'), sourceCode, 'utf8');
+  return {
+    chapterCount: parsed.chapters.length,
+    templateCount: Object.keys(parsed.templates).length,
+  };
+}
+
+/**
  * 构建 LevelCatalog.js（关卡空间布局仍读取 levels.json）。
  * @returns {Promise<string[]>} 关卡名称列表。
  */
@@ -289,6 +429,10 @@ async function executeDataBuild() {
   const vehicleInfo = await buildVehicleCatalogModule();
   const enemyInfo = await buildEnemyCatalogModule();
   const upgradeInfo = await buildUpgradeCatalogModule();
+  const energyCoreInfo = await buildEnergyCoreCatalogModule();
+  const baseUpgradeInfo = await buildBaseUpgradeCatalogModule();
+  const chassisWeaponInfo = await buildChassisWeaponCatalogModule();
+  const roomTemplateInfo = await buildRoomTemplateCatalogModule();
   const levelNames = await buildLevelCatalogModule();
 
   process.stdout.write(`CSV → 二进制数值表构建完成（版本 ${tuningInfo.version}）\n`);
@@ -297,7 +441,11 @@ async function executeDataBuild() {
   process.stdout.write(`- data/bin/vehicles.bin：${vehicleInfo.count} 款载具（${vehicleInfo.bytes} 字节）\n`);
   process.stdout.write(`- data/bin/enemies.bin：${enemyInfo.count} 种敌军（${enemyInfo.bytes} 字节）\n`);
   process.stdout.write(`- data/bin/upgrades.bin：${upgradeInfo.count} 张强化卡（${upgradeInfo.bytes} 字节）\n`);
-  process.stdout.write(`- 战区关卡：${levelNames.join('、')}\n`);
+  process.stdout.write(`- data/bin/energy_cores.bin：${energyCoreInfo.count} 款能量核心（${energyCoreInfo.bytes} 字节）\n`);
+  process.stdout.write(`- data/bin/base_upgrades.bin：${baseUpgradeInfo.count} 项基地改造（${baseUpgradeInfo.bytes} 字节）\n`);
+  process.stdout.write(`- data/bin/chassis_weapons.bin：${chassisWeaponInfo.count} 类车载槽位（${chassisWeaponInfo.bytes} 字节）\n`);
+  process.stdout.write(`- Roguelite 章节模板：${roomTemplateInfo.chapterCount} 大章 / ${roomTemplateInfo.templateCount} 套房间模板\n`);
+  process.stdout.write(`- 经典战区关卡：${levelNames.join('、')}\n`);
 }
 
 executeDataBuild().catch(error => {

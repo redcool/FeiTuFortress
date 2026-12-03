@@ -1,0 +1,12 @@
+﻿id,category,categoryZh,nameZh,descriptionZh,effectKey,effectPerLevel,maxLevel,baseAlloyCost,costStepAlloy
+string,string,string,string,string,string,float32,int32,int32,int32
+#升级编号,养成线编号,养成线中文,改造名称,效果说明,作用字段,每级增量,最高等级,初始合金费,每级递增合金
+gun_barrel_rifling,weapon,车载武器,精锻机枪管,自动机枪基础伤害每级 +8%。,machineGunDamageBonus,0.08,5,40,35
+auto_loader_mechanism,weapon,车载武器,自动供弹机构,大炮与近战基础冷却每级缩短 5%。,heavyCooldownReduction,0.05,5,50,40
+armor_piercing_warhead,weapon,车载武器,高能破甲装药,大炮与导弹伤害每级 +10%。,explosiveDamageBonus,0.10,5,55,45
+composite_armor_rack,equipment,车载装备,外挂装甲挂载架,出击初始外挂装甲板上限每级 +25。,startingArmorPlatesBonus,25,5,45,35
+emergency_revive_core,equipment,车载装备,应急续命核心,每局提供 1 次濒死护盾并瞬修 40% 耐久。,emergencyReviveCharges,1,2,120,140
+red_cloak_beacon_cabin,equipment,车载装备,红披风信标舱,幸存者响应磁吸范围与奔跑速度每级 +15%。,rescueEfficiencyBonus,0.15,4,40,30
+high_torque_motor,power,车辆动力,高扭力电驱马达,全底盘最高行驶速度每级 +5%。,moveSpeedBonus,0.05,5,45,35
+reinforced_ram_bumper,power,车辆动力,强化破障保险杠,近战冲撞伤害每级 +18%，碰撞敌军自损减免 12%。,meleeRamBonus,0.18,4,50,40
+room_clear_turbo,power,车辆动力,战区涡轮增压,清房与交付幸存者后爆发移速持续时间每级 +1.2 秒。,turboDurationBonus,1.2,3,45,35

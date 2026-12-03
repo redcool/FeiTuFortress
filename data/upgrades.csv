@@ -1,9 +1,11 @@
-﻿id,nameZh,tagZh,descriptionZh,effectKey,effectValue,maxStacks
-string,string,string,string,string,float32,int32
-#强化编号,中文名称,分类标签,效果描述,作用字段,单层数值,最大叠加层数
-twin_machine_gun,双联连发机枪,主武器火力,车载机枪增加并行弹道，清扫猎犬与猎头效率翻倍。,machineGunProjectilesAdd,1,2
-rapid_explosive_loader,速装重炮弹匣,冷却节奏,破甲重炮基础装填冷却缩短 22%，更频繁压制炮台。,explosiveCooldownScale,0.78,3
-red_cloak_magnet,红披风信标增幅,营救效率,幸存者响应范围扩大 55%，奔跑与登车速度大幅提升。,rescueMagnetBonus,0.55,2
-composite_armor_plate,719 复合应急装甲,生存护甲,载具最大装甲值 +35，并立即紧急修复 45 点装甲。,armorMaxAndHeal,35,3
-kill_cooldown_overdrive,击杀回转过载,冷却节奏,每击毁一名天启敌军额外返还 0.25 秒重炮冷却。,killCooldownRefundAdd,0.25,3
-high_explosive_warhead,高能破甲弹头,重炮攻坚,重炮基础伤害提升 25%，爆炸波及半径扩大 15%。,explosivePowerBonus,0.25,3
+﻿id,nameZh,shortBadgeZh,tagZh,faction,descriptionZh,effectKey,effectValue,maxStacks
+string,string,string,string,string,string,string,float32,int32
+#强化编号,中文名称,地面醒目短标,分类标签,兵工派系,效果描述,作用字段,单层数值,最大叠加层数
+twin_machine_gun,双联连发机枪,机枪弹道 +1,主武器火力,fire_control,车载机枪增加 1 条并行弹道，清扫猎犬与猎头效率翻倍。,machineGunProjectilesAdd,1,2
+rapid_explosive_loader,速装重炮弹匣,重炮冷却 -22%,冷却节奏,demolition,破甲重炮/冲撞基础冷却缩短 22%，更频繁压制炮台。,explosiveCooldownScale,0.78,3
+red_cloak_magnet,红披风信标增幅,救人范围 +55%,营救效率,rescue_support,幸存者响应范围扩大 55%，奔跑与登车速度大幅提升。,rescueMagnetBonus,0.55,2
+composite_armor_plate,719 外挂装甲片,装甲板 +45,生存护甲,iron_ram,外挂装甲板上限 +35，并立即装填 45 点装甲板与 15 点耐久。,armorMaxAndHeal,35,3
+kill_cooldown_overdrive,击杀回转过载,击杀减冷 0.25s,冷却节奏,demolition,每击毁一名天启敌军额外返还 0.25 秒重炮冷却。,killCooldownRefundAdd,0.25,3
+high_explosive_warhead,高能破甲弹头,重炮伤 +25%,重炮攻坚,demolition,重炮与近战基础伤害提升 25%，爆炸波及半径扩大 15%。,explosivePowerBonus,0.25,3
+missile_salvo_resupply,应急导弹补给箱,导弹 +2 发,生存保命,rescue_support,立即补充 2 次生存优先追踪导弹齐射，危急时刻逆转战局。,missileChargesAdd,2,4
+ram_turbine_boost,超载冲撞涡轮,车速 +14% 撞伤+,车辆动力,iron_ram,车辆最高航速提升 14%，近战冲撞与撞击伤害额外 +30%。,speedAndRamBonus,0.14,3

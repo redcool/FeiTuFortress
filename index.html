@@ -13,28 +13,32 @@
   <header class="hud-top">
     <div class="hud-brand">
       <span class="hud-tag">719 外勤突击队 · 大寂灭后第 50 年</span>
-      <strong id="hud-level-title">第一战区：青岩封锁线</strong>
+      <strong id="hud-level-title">第一章：青岩封锁线 · 房间 1/8</strong>
       <small id="hud-best-score" class="hud-best-score">最高纪录 00000</small>
     </div>
 
     <div class="hud-metrics">
       <div class="metric-block armor-block">
-        <span class="metric-label">载具装甲</span>
+        <span class="metric-label">外挂装甲 / 耐久</span>
+        <div class="armor-bar-track plate-track">
+          <div id="hud-plate-fill" class="plate-bar-fill"></div>
+        </div>
         <div class="armor-bar-track">
           <div id="hud-armor-fill" class="armor-bar-fill"></div>
         </div>
-        <b id="hud-armor-value">100 / 100</b>
+        <b id="hud-armor-value">甲 60 · 久 100</b>
       </div>
       <div class="metric-block">
-        <span class="metric-label">车内搭载</span>
-        <b id="hud-passengers-value">0 / 6</b>
+        <span class="metric-label">核心负载 / 合金</span>
+        <b id="hud-load-value">7.5/10t · 0合</b>
       </div>
       <div class="metric-block">
-        <span class="metric-label">安全撤离</span>
-        <b id="hud-rescued-value">0 / 11</b>
+        <span class="metric-label">搭救 / 撤离</span>
+        <b id="hud-passengers-value">0/6 · 救0</b>
+        <span id="hud-rescued-value" hidden>0 / 0</span>
       </div>
       <div class="metric-block weapon-block">
-        <span class="metric-label">重炮装填</span>
+        <span class="metric-label">主重装槽</span>
         <div class="armor-bar-track">
           <div id="hud-explosive-fill" class="explosive-bar-fill"></div>
         </div>
@@ -64,10 +68,19 @@
 
   <div id="mission-banner" class="mission-banner" role="status" hidden></div>
 
+  <div id="missile-action-dock" class="missile-action-dock" hidden>
+    <button id="button-missile-salvo" type="button" class="missile-salvo-button">
+      <span class="missile-title">追踪导弹 [Space]</span>
+      <strong id="missile-count-label">余 3 发</strong>
+      <small id="missile-target-label">锁定最危敌军</small>
+    </button>
+    <button id="button-missile-mode" type="button" class="missile-mode-toggle">手动</button>
+  </div>
+
   <footer class="controls-strip">
     <span>WASD / 方向键 或 任意位置拖动驾驶</span>
-    <span>机枪与破甲重炮全自动索敌 · 靠走位与冷却控场</span>
-    <span>P 暂停 · R 重开</span>
+    <span>清房开车踩地面底座三选一 · 撞北侧三闸门选路</span>
+    <span>Space 追踪导弹 · P 暂停 · R 重开</span>
   </footer>
 
   <aside class="minimap-shell" aria-label="战区战术雷达">
@@ -88,27 +101,74 @@
     </div>
   </section>
 
-  <section id="mission-overlay" class="mission-overlay" aria-label="任务整备与战况面板">
-    <div class="overlay-card">
-      <p id="overlay-eyebrow" class="overlay-eyebrow">大寂灭后第 50 年 · 719 外勤突击档案</p>
+  <section id="mission-overlay" class="mission-overlay" aria-label="719 地下基地与战况面板">
+    <div class="overlay-card garage-card">
+      <p id="overlay-eyebrow" class="overlay-eyebrow">大寂灭后第 50 年 · 719 地下整备基地</p>
       <h1 id="overlay-heading">废土要塞</h1>
       <p id="overlay-description" class="overlay-description"></p>
       <p id="result-summary" class="result-summary" hidden></p>
 
       <div id="setup-selectors" class="setup-selectors">
-        <div class="selector-group">
-          <span class="selector-title">选择 719 突击载具</span>
-          <div id="vehicle-selector-list" class="vehicle-selector-list"></div>
+        <div class="garage-resource-bar">
+          <div class="resource-pill"><span>合金（金属）</span><strong id="garage-alloy-value">120</strong></div>
+          <div class="resource-pill"><span id="garage-fuel-name">固态燃料块</span><strong id="garage-fuel-value">10</strong></div>
+          <div class="resource-pill"><span>能量核心负载</span><strong id="garage-load-value">7.5 / 10.0 吨</strong></div>
         </div>
-        <div class="selector-group">
-          <span class="selector-title">选择突击战区</span>
-          <div id="level-selector-list" class="level-selector-list"></div>
+
+        <div class="garage-tabs" role="tablist">
+          <button type="button" class="garage-tab active" data-garage-tab="deploy">出击配装</button>
+          <button type="button" class="garage-tab" data-garage-tab="cores">能量核心</button>
+          <button type="button" class="garage-tab" data-garage-tab="upgrades">基地三线改装</button>
+        </div>
+
+        <div id="garage-panel-deploy" class="garage-panel">
+          <div class="selector-group">
+            <span class="selector-title">出击模式</span>
+            <div class="mode-switch-row">
+              <button id="button-mode-roguelite" type="button" class="level-pill selected">Roguelite 8 房闯关（推荐）</button>
+              <button id="button-mode-classic" type="button" class="level-pill">经典 5 战区长关卡</button>
+            </div>
+          </div>
+
+          <div class="selector-group">
+            <span class="selector-title">选择 719 战车底盘</span>
+            <div id="vehicle-selector-list" class="vehicle-selector-list"></div>
+          </div>
+
+          <div class="selector-group">
+            <span class="selector-title">主重装槽位（大炮与近战互斥） &amp; 导弹策略</span>
+            <div class="slot-switch-row">
+              <button id="button-slot-cannon" type="button" class="level-pill selected">大炮槽：破甲榴弹炮</button>
+              <button id="button-slot-melee" type="button" class="level-pill">近战槽：破城电锯撞矛</button>
+              <button id="button-garage-missile-auto" type="button" class="level-pill">导弹：手动大招</button>
+            </div>
+          </div>
+
+          <div id="classic-level-group" class="selector-group" hidden>
+            <span class="selector-title">经典模式选关</span>
+            <div id="level-selector-list" class="level-selector-list"></div>
+          </div>
+        </div>
+
+        <div id="garage-panel-cores" class="garage-panel" hidden>
+          <div class="core-upgrade-banner">
+            <div>
+              <strong id="equipped-core-title">液体燃料核心 Lv.1</strong>
+              <p id="equipped-core-desc">起步门槛最低，负载与升级空间有限</p>
+            </div>
+            <button id="button-upgrade-core" type="button" class="secondary-button">升级核心</button>
+          </div>
+          <div id="energy-core-list" class="garage-grid"></div>
+        </div>
+
+        <div id="garage-panel-upgrades" class="garage-panel" hidden>
+          <div id="base-upgrade-list" class="garage-grid"></div>
         </div>
       </div>
 
       <div class="overlay-buttons">
-        <button id="button-primary-action" type="button" class="primary-button">出击任务</button>
-        <button id="button-secondary-action" type="button" class="secondary-button" hidden>重新部署</button>
+        <button id="button-primary-action" type="button" class="primary-button">出击第 1 房</button>
+        <button id="button-secondary-action" type="button" class="secondary-button" hidden>返回基地整备</button>
       </div>
     </div>
   </section>

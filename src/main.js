@@ -1,7 +1,6 @@
 /**
  * 浏览器运行入口与顶层表现层装配。
- * 原因：将 WebGL 渲染、输入、音效与 HUD 统一挂接到唯一流程编排器 GameOrchestrator，
- *       并暴露标准化的 window.__omGame 探针便于自动化测试与 OpenGame Studio 集成。
+ * 原因：默认以 v0.1.0.0 Roguelite 8 房 + 719 地下基地模式启动，所有 UI/渲染/音效均统一挂接到 GameOrchestrator。
  */
 import { createViewportListener } from '../vendor/FTCommonTools/responsive-viewport/ViewportListener.js';
 import { PRESENTATION_MODE } from '../vendor/FTCommonTools/responsive-viewport/ViewportLayout.js';
@@ -28,7 +27,7 @@ function bootstrapApplication() {
     return;
   }
 
-  const orchestrator = new GameOrchestrator();
+  const orchestrator = new GameOrchestrator({ gameMode: 'roguelite' });
   const progressStorage = new ProgressStorage();
   const audioSynthesizer = new AudioSynthesizer();
 
@@ -48,7 +47,6 @@ function bootstrapApplication() {
   }
 
   sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
-  // 异步尝试加载本地可选外部 3D 模型（如 Synty 转换的 GLB）；若存在则无缝刷新场景替换占位网格。
   sceneRenderer.loadOptionalExternalModels().then(loadedCount => {
     if (loadedCount > 0) {
       logger.info('external_models_loaded', { loadedCount });
@@ -57,6 +55,11 @@ function bootstrapApplication() {
   });
 
   const headsUpDisplay = new HeadsUpDisplay({
+    onSwitchGameMode: mode => {
+      audioSynthesizer.unlockAudio();
+      orchestrator.switchGameMode(mode);
+      sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
+    },
     onSelectVehicle: vehicleId => {
       audioSynthesizer.unlockAudio();
       orchestrator.selectVehicle(vehicleId);
@@ -65,6 +68,35 @@ function bootstrapApplication() {
     onSelectLevel: levelIndex => {
       audioSynthesizer.unlockAudio();
       orchestrator.selectLevel(levelIndex);
+      sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
+    },
+    onSelectPrimaryHeavySlot: slotMode => {
+      audioSynthesizer.unlockAudio();
+      orchestrator.setPrimaryHeavySlot(slotMode);
+      sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
+    },
+    onToggleMissileAuto: () => {
+      audioSynthesizer.unlockAudio();
+      const next = !orchestrator.missionState.vehicle.missileAutoFire;
+      orchestrator.setMissileAutoFire(next);
+    },
+    onFireMissileSalvo: () => {
+      audioSynthesizer.unlockAudio();
+      orchestrator.triggerMissileSalvo();
+    },
+    onSelectOrUnlockCore: coreId => {
+      audioSynthesizer.unlockAudio();
+      orchestrator.unlockOrEquipEnergyCore(coreId);
+      sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
+    },
+    onUpgradeEquippedCore: () => {
+      audioSynthesizer.unlockAudio();
+      orchestrator.upgradeEquippedEnergyCore();
+      sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
+    },
+    onUpgradeBaseItem: upgradeId => {
+      audioSynthesizer.unlockAudio();
+      orchestrator.upgradeBaseItem(upgradeId);
       sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
     },
     onStartMission: () => {
@@ -82,13 +114,20 @@ function bootstrapApplication() {
     },
     onRestartMission: () => {
       audioSynthesizer.unlockAudio();
-      const targetPhase = orchestrator.missionState.phase === 'defeat' ? 'ready' : 'playing';
+      const targetPhase =
+        orchestrator.missionState.phase === 'victory'
+          ? 'playing'
+          : 'ready';
       orchestrator.resetMission(targetPhase);
       sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
     },
     onAdvanceNextLevel: () => {
       audioSynthesizer.unlockAudio();
-      orchestrator.advanceToNextLevel();
+      if (orchestrator.gameMode === 'roguelite') {
+        orchestrator.resetMission('ready');
+      } else {
+        orchestrator.advanceToNextLevel();
+      }
       sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
     },
     onToggleMute: () => {
@@ -104,6 +143,7 @@ function bootstrapApplication() {
   const inputController = new InputController(canvasElement, {
     onFirstInteraction: () => audioSynthesizer.unlockAudio(),
     onTogglePause: () => orchestrator.togglePause(),
+    onFireMissileSalvo: () => orchestrator.triggerMissileSalvo(),
     onQuickRestart: () => {
       if (orchestrator.missionState.phase !== 'ready') {
         orchestrator.resetMission('playing');
@@ -113,6 +153,10 @@ function bootstrapApplication() {
   });
 
   orchestrator.subscribeEvent(domainEvent => {
+    if (domainEvent.kind === 'room_transitioned') {
+      sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
+      return;
+    }
     if (domainEvent.kind === 'mission_finished') {
       progressStorage.recordMissionResult({
         score: orchestrator.missionState.score,
@@ -124,7 +168,6 @@ function bootstrapApplication() {
     audioSynthesizer.handleDomainEvent(domainEvent);
   });
 
-  // 通过 FTCommonTools/responsive-viewport 统一管理横竖屏尺寸、安全区内缩与视场角补偿。
   createViewportListener({
     element: document.body,
     safeAreaProbe: document.getElementById('safe-area-probe'),
@@ -139,7 +182,6 @@ function bootstrapApplication() {
     },
   });
 
-  // 固定时间步长累加器：避免高刷或掉帧导致物理速度与弹道漂移。
   let previousTimestampMilliseconds = performance.now();
   let accumulatedSeconds = 0;
   let measuredFramesPerSecond = 60;
@@ -184,14 +226,16 @@ function bootstrapApplication() {
       orchestrator.getBossSummary(),
       inputController.getJoystickVisualState(),
       progressStorage.getSnapshot(),
+      orchestrator.getGarageSnapshot(),
+      orchestrator.runState,
     );
 
     requestAnimationFrame(runAnimationFrame);
   }
 
-  // 兼容 OpenGame Studio 的自动化检测探针接口。
   globalThis.__omGame = Object.freeze({
     getState: () => orchestrator.getSummarySnapshot(),
+    getGarage: () => orchestrator.getGarageSnapshot(),
     getStats: () => ({
       fps: measuredFramesPerSecond,
       drawCalls: sceneRenderer.getDrawCallCount(),
@@ -214,7 +258,14 @@ function bootstrapApplication() {
     orchestrator.startMission();
   }
 
-  headsUpDisplay.renderHud(orchestrator.missionState, orchestrator.getBossSummary());
+  headsUpDisplay.renderHud(
+    orchestrator.missionState,
+    orchestrator.getBossSummary(),
+    null,
+    progressStorage.getSnapshot(),
+    orchestrator.getGarageSnapshot(),
+    orchestrator.runState,
+  );
   requestAnimationFrame(runAnimationFrame);
 }
 

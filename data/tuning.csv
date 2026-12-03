@@ -1,7 +1,7 @@
 ﻿section,key,valueType,value,commentZh
 string,string,string,string,string
 #参数分组,参数键名,数值类型,参数数值,说明
-meta,version,string,0.0.4.0,数值表版本号
+meta,version,string,0.1.0.0,数值表版本号
 simulation,fixedStepSeconds,float32,0.0166667,模拟参数: fixedStepSeconds
 simulation,maximumFrameDeltaSeconds,float32,0.05,模拟参数: maximumFrameDeltaSeconds
 simulation,playerInvulnerabilitySeconds,float32,0.75,模拟参数: playerInvulnerabilitySeconds
@@ -67,3 +67,20 @@ environment,prisonCampHitPoints,int32,42,场景可破坏物: prisonCampHitPoints
 environment,prisonCampMachineGunResistance,float32,0.25,场景可破坏物: prisonCampMachineGunResistance
 scoring,scorePerPrisonDestroyed,int32,200,战功计分: scorePerPrisonDestroyed
 scoring,scorePerLevelCleared,int32,2000,战功计分: scorePerLevelCleared
+roguelite,roomsPerChapter,int32,8,肉鸽单大章房间总数（1启程+5推进+1整备+1BOSS）
+roguelite,pedestalDeploySeconds,float32,0.6,地面三选一底座落地展开保护时长（防漂移误触）
+roguelite,pedestalConfirmSeconds,float32,0.35,地面三选一底座车底悬停确认时长
+roguelite,pedestalTriggerRadius,float32,2.7,地面三选一底座触发半径
+roguelite,gateTriggerRadius,float32,3.4,北侧三道战区闸门驶入触发半径
+roguelite,armorPlateWeightPer25,float32,0.9,每25点外挂装甲板占用的能量核心负载（吨）
+roguelite,survivorWeightTons,float32,0.45,每名车内搭载幸存者占用的能量核心负载（吨）
+roguelite,defaultArmorPlates,int32,60,初始战车外挂装甲板数值
+roguelite,missileDefaultCharges,int32,3,默认每局追踪导弹齐射次数
+roguelite,missileSalvoCount,int32,3,单次导弹齐射发射的追踪弹数量
+roguelite,missileBlastRadius,float32,4.6,追踪导弹单枚爆炸半径
+roguelite,depotRepairAlloyCost,int32,25,第7房整备站补充全额装甲板所需合金
+roguelite,depotUpgradeAlloyCost,int32,40,第7房整备站定向购买强化所需合金
+roguelite,alloyPerEnemyKill,int32,6,击毁普通敌军掉落合金基数
+roguelite,alloyPerRoomClear,int32,22,通关单个房间奖励合金基数
+roguelite,fuelPerRoomClear,int32,3,通关单个房间按当前核心掉落对应燃料基数
+roguelite,rentalAlloyTaxRate,float32,0.35,租用高级战车单局结算扣除的合金税率

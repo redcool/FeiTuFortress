@@ -20,16 +20,74 @@ export class AutoTargetingSystem {
       WEAPON_RULES.machineGunRange,
       AUTO_TARGETING_RULES.machineGunPriorityBonus,
     );
-    const explosiveTarget = this.selectBestTarget(
-      missionState,
-      explosiveProfile.range,
-      AUTO_TARGETING_RULES.explosivePriorityBonus,
-    );
+    const explosiveTarget =
+      vehicle.primaryHeavySlot === 'melee'
+        ? null
+        : this.selectBestTarget(
+            missionState,
+            explosiveProfile.range,
+            AUTO_TARGETING_RULES.explosivePriorityBonus,
+          );
+    const missileTarget = this.selectHighestThreatEnemy(missionState, 44);
 
     vehicle.lockedMachineGunTarget = machineGunTarget;
     vehicle.lockedExplosiveTarget = explosiveTarget;
+    vehicle.lockedMissileTarget = missileTarget;
 
-    return { machineGunTarget, explosiveTarget };
+    return { machineGunTarget, explosiveTarget, missileTarget };
+  }
+
+  /**
+   * 生存优先目标选择：专门为导弹槽锁定全图射程内“威胁度最高”的活体敌军（BOSS > 炮台 > 贴脸猎犬/射弹敌军）。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {number} maximumRange - 追踪导弹最大锁定射程（米）。
+   * @returns {Record<string, any> | null} 最危险敌军目标描述或 null。
+   */
+  selectHighestThreatEnemy(missionState, maximumRange = 44) {
+    const vehicle = missionState.vehicle;
+    const threatByBehavior = {
+      fortress_boss: 140,
+      turret: 95,
+      patrol_pulse: 72,
+      skirmisher: 68,
+      chaser: 60,
+    };
+    let bestCandidate = null;
+    let bestThreatScore = -Infinity;
+
+    for (const enemy of missionState.enemies) {
+      if (enemy.destroyed) {
+        continue;
+      }
+      const offsetX = enemy.positionX - vehicle.positionX;
+      const offsetZ = enemy.positionZ - vehicle.positionZ;
+      const distance = Math.hypot(offsetX, offsetZ);
+      if (distance > maximumRange || distance <= 0.05) {
+        continue;
+      }
+      // 威胁度 = 类型高危权重 + 当前剩余血量系数 + 近身贴脸紧急加权（第一目标是生存！）
+      const baseThreat = threatByBehavior[enemy.behavior] ?? 50;
+      const proximityDanger = Math.max(0, 26 - distance) * 1.4;
+      const durabilityWeight = Math.min(40, enemy.hitPoints * 0.12);
+      const totalThreatScore = baseThreat + proximityDanger + durabilityWeight;
+
+      if (totalThreatScore > bestThreatScore) {
+        bestThreatScore = totalThreatScore;
+        bestCandidate = {
+          kind: 'enemy',
+          id: enemy.id,
+          enemy,
+          nameZh: enemy.nameZh,
+          positionX: enemy.positionX,
+          positionZ: enemy.positionZ,
+          distance,
+          directionX: offsetX / distance,
+          directionZ: offsetZ / distance,
+          threatScore: totalThreatScore,
+        };
+      }
+    }
+    return bestCandidate;
   }
 
   /**

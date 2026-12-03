@@ -77,13 +77,25 @@ export class TacticalUpgradeSystem {
       modifiers.survivorSpeedScale += card.effectValue * 0.64;
     } else if (card.effectKey === 'armorMaxAndHeal') {
       const bonusArmor = Math.round(card.effectValue);
-      vehicle.maximumHitPoints += bonusArmor;
-      vehicle.hitPoints = Math.min(vehicle.maximumHitPoints, vehicle.hitPoints + bonusArmor + 10);
+      if ((vehicle.maximumArmorPlates ?? 0) > 0) {
+        vehicle.maximumArmorPlates += bonusArmor;
+        vehicle.armorPlates = Math.min(vehicle.maximumArmorPlates, vehicle.armorPlates + bonusArmor + 10);
+        vehicle.hitPoints = Math.min(vehicle.maximumHitPoints, vehicle.hitPoints + 15);
+      } else {
+        vehicle.maximumHitPoints += bonusArmor;
+        vehicle.hitPoints = Math.min(vehicle.maximumHitPoints, vehicle.hitPoints + bonusArmor + 10);
+      }
     } else if (card.effectKey === 'killCooldownRefundAdd') {
       modifiers.bonusKillCooldownRefundSeconds += card.effectValue;
     } else if (card.effectKey === 'explosivePowerBonus') {
       modifiers.explosiveDamageMultiplier += card.effectValue;
       modifiers.explosiveRadiusMultiplier += card.effectValue * 0.6;
+      modifiers.meleeRamDamageMultiplier = (modifiers.meleeRamDamageMultiplier ?? 1.0) + card.effectValue;
+    } else if (card.effectKey === 'missileChargesAdd') {
+      vehicle.missileCharges = (vehicle.missileCharges ?? 0) + Math.round(card.effectValue);
+    } else if (card.effectKey === 'speedAndRamBonus') {
+      modifiers.speedBonusMultiplier = (modifiers.speedBonusMultiplier ?? 1.0) + card.effectValue;
+      modifiers.meleeRamDamageMultiplier = (modifiers.meleeRamDamageMultiplier ?? 1.0) + 0.3;
     }
 
     return { applied: true, card, stackLevel: nextStackLevel };

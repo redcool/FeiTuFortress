@@ -2,7 +2,13 @@
  * 战斗与弹道结算系统。
  * 原因：统一处理玩家机枪、抛物线榴弹/导弹、破片二次爆炸、敌方弹幕以及油桶连锁引爆。
  */
-import { ENVIRONMENT_RULES, SCORING_RULES, WEAPON_RULES } from '../generated/GameTuning.js';
+import {
+  ENVIRONMENT_RULES,
+  ROGUELITE_RULES,
+  SCORING_RULES,
+  WEAPON_RULES,
+} from '../generated/GameTuning.js';
+import { CHASSIS_WEAPON_BY_SLOT } from '../generated/ChassisWeaponCatalog.js';
 
 export class CombatSystem {
   /**
@@ -38,7 +44,10 @@ export class CombatSystem {
         velocityX: lockedTarget.directionX * WEAPON_RULES.machineGunBulletSpeed,
         velocityZ: lockedTarget.directionZ * WEAPON_RULES.machineGunBulletSpeed,
         radius: WEAPON_RULES.machineGunRadius,
-        damage: vehicle.profile.machineGunDamage,
+        damage: Math.round(
+          vehicle.profile.machineGunDamage *
+            (vehicle.tacticalModifiers?.machineGunDamageMultiplier ?? 1.0),
+        ),
         remainingDistance: WEAPON_RULES.machineGunRange,
         expired: false,
       };
@@ -82,7 +91,9 @@ export class CombatSystem {
       Math.min(levelProfile.range, lockedTarget.distance - muzzleOffset),
     );
     const flightDurationSeconds = travelDistance / levelProfile.speed;
-    const overchargeDamageFactor = isOvercharged ? tactics.overchargeDamageMultiplier : 1.0;
+    const overchargeDamageFactor = isOvercharged
+      ? tactics.overchargeDamageMultiplier + (modifiers?.coreOverchargeDamageBonus ?? 0)
+      : 1.0;
     const overchargeRadiusFactor = isOvercharged ? tactics.overchargeBlastRadiusMultiplier : 1.0;
 
     const projectile = {
@@ -127,6 +138,140 @@ export class CombatSystem {
   }
 
   /**
+   * 发射追踪导弹齐射（生存优先：锁定场上威胁度最高的活体敌军，一次齐射 3 发追踪弹）。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any> | null} threatTarget - 自动索敌锁定的最高危敌军。
+   * @returns {Record<string, any> | null} 发射成功返回事件对象，否则返回 null。
+   */
+  tryFireMissileSalvo(missionState, threatTarget) {
+    const vehicle = missionState.vehicle;
+    if (
+      !threatTarget ||
+      (vehicle.missileCharges ?? 0) <= 0 ||
+      (vehicle.missileCooldownRemainingSeconds ?? 0) > 0
+    ) {
+      return null;
+    }
+
+    const missileProfile = CHASSIS_WEAPON_BY_SLOT.missile;
+    const salvoCount = ROGUELITE_RULES.missileSalvoCount ?? 3;
+    const modifiers = vehicle.tacticalModifiers;
+    const baseDamage = Math.round(
+      (missileProfile?.baseDamage ?? 72) * (modifiers?.explosiveDamageMultiplier ?? 1.0),
+    );
+    const blastRadius =
+      (ROGUELITE_RULES.missileBlastRadius ?? 4.6) * (modifiers?.explosiveRadiusMultiplier ?? 1.0);
+
+    vehicle.missileCharges -= 1;
+    vehicle.missileCooldownRemainingSeconds = missileProfile?.cooldownSeconds ?? 2.5;
+
+    const baseAngle = Math.atan2(threatTarget.directionX, threatTarget.directionZ);
+    const speed = 28;
+
+    for (let index = 0; index < salvoCount; index += 1) {
+      const fanAngle = baseAngle + (index - (salvoCount - 1) * 0.5) * 0.38;
+      const launchDirX = Math.sin(fanAngle);
+      const launchDirZ = Math.cos(fanAngle);
+      missionState.projectiles.push({
+        id: ++missionState.serialCounter,
+        faction: 'player',
+        kind: 'homing_missile',
+        targetEnemyId: threatTarget.id,
+        positionX: vehicle.positionX + launchDirX * 1.6,
+        positionY: 1.5,
+        positionZ: vehicle.positionZ + launchDirZ * 1.6,
+        velocityX: launchDirX * speed,
+        velocityZ: launchDirZ * speed,
+        speed,
+        radius: 0.55,
+        damage: baseDamage,
+        blastRadius,
+        remainingLifetimeSeconds: 3.2,
+        expired: false,
+      });
+    }
+
+    return {
+      kind: 'missile_salvo_fired',
+      targetEnemyId: threatTarget.id,
+      targetNameZh: threatTarget.nameZh,
+      remainingCharges: vehicle.missileCharges,
+      positionX: vehicle.positionX,
+      positionZ: vehicle.positionZ,
+    };
+  }
+
+  /**
+   * 当载具装配“近战冲撞槽（与大炮互斥）”时，检测车头电锯/撞矛对近身敌军与拘押所的动力撞击伤害。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @returns {Array<Record<string, any>>} 本步触发的近战撞击事件。
+   */
+  resolveMeleeSawRam(missionState) {
+    /** @type {Array<Record<string, any>>} */
+    const meleeEvents = [];
+    const vehicle = missionState.vehicle;
+    if (vehicle.primaryHeavySlot !== 'melee' || (vehicle.meleeRamCooldownRemainingSeconds ?? 0) > 0) {
+      return meleeEvents;
+    }
+
+    const currentSpeed = Math.hypot(vehicle.velocityX, vehicle.velocityZ);
+    const meleeProfile = CHASSIS_WEAPON_BY_SLOT.melee;
+    const reachRadius = vehicle.profile.collisionRadius + 1.55;
+    const speedFactor = 0.75 + Math.min(1.3, currentSpeed / Math.max(8, vehicle.profile.moveSpeed));
+    const ramDamage = Math.round(
+      (meleeProfile?.baseDamage ?? 65) *
+        speedFactor *
+        (vehicle.tacticalModifiers?.meleeRamDamageMultiplier ?? 1.0),
+    );
+
+    let hitAnything = false;
+    for (const enemy of missionState.enemies) {
+      if (enemy.destroyed) {
+        continue;
+      }
+      const offsetX = enemy.positionX - vehicle.positionX;
+      const offsetZ = enemy.positionZ - vehicle.positionZ;
+      const distance = Math.hypot(offsetX, offsetZ);
+      if (distance <= reachRadius + enemy.collisionRadius) {
+        this.applyDamageToEnemy(missionState, enemy, ramDamage, meleeEvents);
+        // 冲撞非固定单位附带强力击退，防止泥头车被猎犬卡死
+        if (enemy.behavior !== 'turret' && enemy.behavior !== 'fortress_boss' && distance > 0.05) {
+          enemy.positionX += (offsetX / distance) * 2.4;
+          enemy.positionZ += (offsetZ / distance) * 2.4;
+        }
+        hitAnything = true;
+      }
+    }
+
+    for (const prisonCamp of missionState.prisonCamps) {
+      if (prisonCamp.destroyed) {
+        continue;
+      }
+      const distance = Math.hypot(
+        prisonCamp.positionX - vehicle.positionX,
+        prisonCamp.positionZ - vehicle.positionZ,
+      );
+      if (distance <= reachRadius + prisonCamp.collisionRadius) {
+        this.damagePrisonCamp(missionState, prisonCamp, ramDamage, meleeEvents);
+        hitAnything = true;
+      }
+    }
+
+    if (hitAnything) {
+      vehicle.meleeRamCooldownRemainingSeconds =
+        (meleeProfile?.cooldownSeconds ?? 0.45) *
+        (vehicle.tacticalModifiers?.explosiveCooldownMultiplier ?? 1.0);
+      meleeEvents.push({
+        kind: 'melee_ram_impact',
+        damage: ramDamage,
+        positionX: vehicle.positionX,
+        positionZ: vehicle.positionZ,
+      });
+    }
+    return meleeEvents;
+  }
+
+  /**
    * 推进所有弹体飞行、更新爆炸视觉残留并收集本帧战斗结果事件。
    * @param {Record<string, any>} missionState - 战局状态。
    * @param {number} deltaSeconds - 固定时间步长（秒）。
@@ -146,6 +291,8 @@ export class CombatSystem {
       }
       if (projectile.kind === 'explosive' || projectile.kind === 'cluster_fragment') {
         this.stepExplosiveProjectile(missionState, projectile, deltaSeconds, frameEvents);
+      } else if (projectile.kind === 'homing_missile') {
+        this.stepHomingMissileProjectile(missionState, projectile, deltaSeconds, frameEvents);
       } else {
         this.stepDirectProjectile(
           missionState,
@@ -187,6 +334,92 @@ export class CombatSystem {
     missionState.explosions = missionState.explosions.filter(
       explosion => explosion.remainingSeconds > 0,
     );
+  }
+
+  /**
+   * 步进追踪导弹：持续转向锁定目标（若原目标已毁则自动改追最近存活敌军），触敌后引发高爆范围伤害。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any>} projectile - 追踪导弹弹体。
+   * @param {number} deltaSeconds - 时间步长。
+   * @param {Array<Record<string, any>>} frameEvents - 事件输出列表。
+   * @returns {void}
+   */
+  stepHomingMissileProjectile(missionState, projectile, deltaSeconds, frameEvents) {
+    projectile.remainingLifetimeSeconds -= deltaSeconds;
+    if (projectile.remainingLifetimeSeconds <= 0) {
+      projectile.expired = true;
+      this.detonateAtPoint(
+        missionState,
+        projectile.positionX,
+        projectile.positionZ,
+        projectile.blastRadius,
+        projectile.damage,
+        frameEvents,
+      );
+      return;
+    }
+
+    let targetEnemy = missionState.enemies.find(
+      enemy => !enemy.destroyed && enemy.id === projectile.targetEnemyId,
+    );
+    if (!targetEnemy) {
+      let nearestDistance = Infinity;
+      for (const candidate of missionState.enemies) {
+        if (candidate.destroyed) {
+          continue;
+        }
+        const distance = Math.hypot(
+          candidate.positionX - projectile.positionX,
+          candidate.positionZ - projectile.positionZ,
+        );
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          targetEnemy = candidate;
+        }
+      }
+      if (targetEnemy) {
+        projectile.targetEnemyId = targetEnemy.id;
+      }
+    }
+
+    if (targetEnemy) {
+      const toX = targetEnemy.positionX - projectile.positionX;
+      const toZ = targetEnemy.positionZ - projectile.positionZ;
+      const distance = Math.hypot(toX, toZ);
+      if (distance > 0.05) {
+        const desiredVx = (toX / distance) * projectile.speed;
+        const desiredVz = (toZ / distance) * projectile.speed;
+        const steerBlend = Math.min(1, deltaSeconds * 9.5);
+        projectile.velocityX += (desiredVx - projectile.velocityX) * steerBlend;
+        projectile.velocityZ += (desiredVz - projectile.velocityZ) * steerBlend;
+      }
+    }
+
+    projectile.positionX += projectile.velocityX * deltaSeconds;
+    projectile.positionZ += projectile.velocityZ * deltaSeconds;
+    projectile.positionY = 1.45;
+
+    for (const enemy of missionState.enemies) {
+      if (enemy.destroyed) {
+        continue;
+      }
+      const distance = Math.hypot(
+        enemy.positionX - projectile.positionX,
+        enemy.positionZ - projectile.positionZ,
+      );
+      if (distance <= enemy.collisionRadius + projectile.radius + 0.45) {
+        projectile.expired = true;
+        this.detonateAtPoint(
+          missionState,
+          projectile.positionX,
+          projectile.positionZ,
+          projectile.blastRadius,
+          projectile.damage,
+          frameEvents,
+        );
+        return;
+      }
+    }
   }
 
   /**

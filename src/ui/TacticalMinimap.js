@@ -109,6 +109,26 @@ export class TacticalMinimap {
       }
     }
 
+    // 地面 3 选 1 强化底座（青蓝高亮圆点）
+    for (const pedestal of missionState.groundPedestals ?? []) {
+      if (pedestal.consumed) {
+        continue;
+      }
+      context.fillStyle = pedestal.accentColor || '#63d2ff';
+      context.beginPath();
+      context.arc(mapWorldX(pedestal.positionX), mapWorldZ(pedestal.positionZ), 4, 0, Math.PI * 2);
+      context.fill();
+    }
+
+    // 北侧待选战区闸门（顶部高亮横条）
+    for (const gate of missionState.routeGates ?? []) {
+      if (!gate.active) {
+        continue;
+      }
+      context.fillStyle = gate.accentColor || '#56c2ff';
+      context.fillRect(mapWorldX(gate.positionX) - 5, mapWorldZ(gate.positionZ) - 2.5, 10, 5);
+    }
+
     // 玩家 719 载具（亮白箭头）
     const vehicle = missionState.vehicle;
     const playerX = mapWorldX(vehicle.positionX);

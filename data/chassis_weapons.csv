@@ -1,0 +1,7 @@
+﻿id,slot,slotZh,nameZh,descriptionZh,weightTons,baseDamage,cooldownSeconds,rangeMeters,defaultCharges
+string,string,string,string,string,float32,int32,float32,float32,int32
+#武器编号,槽位类型,槽位名称,中文名称,定位说明,占用负载(吨),基础伤害,基础冷却(秒),射程(米),默认弹药数
+cannon_ap_howitzer,cannon,大炮槽,719 破甲榴弹炮,自动抛物线轰炸炮台、拘押所与BOSS，与近战槽互斥。,3.5,58,1.70,28.0,0
+melee_saw_ram,melee,近战槽,重型破城电锯撞矛,依靠高速冲撞粉碎敌军与掩体，碰撞大幅减伤，与大炮槽互斥。,2.8,65,0.45,3.2,0
+mg_vulcan_auto,machine_gun,机枪槽,车载自动速射机枪,高频自动点射近距猎犬与步兵，零按键负担。,1.8,14,0.14,26.0,0
+missile_threat_salvo,missile,导弹槽,天启猎杀追踪导弹,生存优先锁定最危敌军发射3连追踪弹，支持手动大招或自动托管。,2.4,72,2.50,44.0,3

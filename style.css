@@ -573,3 +573,221 @@ body {
     text-align: center;
   }
 }
+
+
+/* === v0.1.0.0：外挂装甲板条、生存导弹大招钮与 719 地下基地三线改装样式 === */
+.plate-track {
+  margin-bottom: 3px;
+  background: rgba(86, 194, 255, 0.16);
+}
+
+.plate-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #3db8ff, #8ce3ff);
+  transition: width 0.14s ease-out;
+}
+
+.missile-action-dock {
+  position: fixed;
+  right: calc(16px + var(--safe-right, 0px));
+  bottom: calc(50px + var(--safe-bottom, 0px));
+  z-index: 8;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.missile-salvo-button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 146px;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 92, 92, 0.72);
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(168, 36, 36, 0.9), rgba(44, 18, 22, 0.92));
+  color: #fff5f5;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.missile-salvo-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.missile-salvo-button .missile-title {
+  font-size: 11px;
+  color: #ffc2c2;
+}
+
+.missile-salvo-button strong {
+  font-size: 16px;
+  margin: 2px 0;
+}
+
+.missile-salvo-button small {
+  font-size: 11px;
+  color: #ffd9a8;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.missile-mode-toggle {
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 10px;
+  background: rgba(16, 22, 30, 0.88);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.missile-mode-toggle.auto-on {
+  border-color: #43d69c;
+  color: #43d69c;
+}
+
+.garage-card {
+  width: min(820px, 95vw);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.garage-resource-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.resource-pill {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.resource-pill span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.resource-pill strong {
+  font-size: 15px;
+  color: var(--agency-amber);
+}
+
+.garage-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.garage-tab {
+  flex: 1;
+  padding: 9px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #cfd5dc;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.garage-tab.active {
+  border-color: var(--agency-amber);
+  background: rgba(242, 190, 73, 0.16);
+  color: #fff6db;
+}
+
+.garage-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mode-switch-row,
+.slot-switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.core-upgrade-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(86, 194, 255, 0.1);
+  border: 1px solid rgba(86, 194, 255, 0.35);
+}
+
+.core-upgrade-banner p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #cfd5dc;
+}
+
+.garage-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.garage-item-card {
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.garage-item-card:hover {
+  border-color: var(--agency-amber);
+}
+
+.garage-item-card.equipped {
+  border-color: #56c2ff;
+  background: rgba(86, 194, 255, 0.15);
+}
+
+.garage-item-card span.item-meta {
+  font-size: 11px;
+  color: var(--agency-amber);
+}
+
+.garage-item-card strong {
+  font-size: 14px;
+}
+
+.garage-item-card p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+.garage-item-card small {
+  font-size: 11px;
+  color: #8ee8b5;
+}
+
+@media (max-width: 720px) {
+  .garage-grid,
+  .garage-resource-bar {
+    grid-template-columns: 1fr;
+  }
+}

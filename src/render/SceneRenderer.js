@@ -13,6 +13,7 @@ import { CAMERA_SETTINGS, WEAPON_RULES } from '../generated/GameTuning.js';
 import { BattlefieldEffects } from './BattlefieldEffects.js';
 import { ExternalModelLibrary } from './ExternalModelLibrary.js';
 import { MeshFactory } from './MeshFactory.js';
+import { RoomVisualFactory } from './RoomVisualFactory.js';
 
 export class SceneRenderer {
   /**
@@ -45,6 +46,7 @@ export class SceneRenderer {
     this.worldRoot = new THREE.Group();
     this.scene.add(this.worldRoot);
     this.scene.add(this.battlefieldEffects.getContainer());
+    this.roomVisualFactory = new RoomVisualFactory();
 
     this.isPortraitViewport = false;
     this.cameraFocusPoint = new THREE.Vector3(0, 0, -10);
@@ -84,6 +86,12 @@ export class SceneRenderer {
     this.projectileMeshes = new Map();
     /** @type {Map<number, THREE.Mesh>} */
     this.explosionMeshes = new Map();
+    /** @type {Map<string, Record<string, any>>} */
+    this.groundPedestalVisuals = new Map();
+    /** @type {Map<string, Record<string, any>>} */
+    this.routeGateVisuals = new Map();
+    /** @type {{ rootGroup: THREE.Group, leftSaw: THREE.Mesh, rightSaw: THREE.Mesh } | null} */
+    this.meleeRamAttachment = null;
 
     this.setupLightingAndSky();
     this.resizeViewport();
@@ -222,6 +230,14 @@ export class SceneRenderer {
     this.playerVehicleBundle = this.meshFactory.createPlayerVehicleMesh(
       missionState.vehicle.profile,
     );
+    if (missionState.vehicle.primaryHeavySlot === 'melee') {
+      this.meleeRamAttachment = this.roomVisualFactory.createMeleeRamAttachment(
+        missionState.vehicle.profile.dimensions.length,
+      );
+      this.playerVehicleBundle.rootGroup.add(this.meleeRamAttachment.rootGroup);
+    } else {
+      this.meleeRamAttachment = null;
+    }
     this.worldRoot.add(this.playerVehicleBundle.rootGroup);
 
     this.createFortressSearchlights(missionState.levelDefinition);
@@ -302,6 +318,7 @@ export class SceneRenderer {
     this.syncSurvivors(missionState);
     this.syncProjectiles(missionState);
     this.syncExplosions(missionState);
+    this.syncGroundPedestalsAndGates(missionState, frameDeltaSeconds);
     this.syncFortressSearchlights(missionState);
     this.syncCameraPosition(missionState, frameDeltaSeconds);
     this.battlefieldEffects.updateEffects(missionState, frameDeltaSeconds, this.camera);
@@ -718,6 +735,82 @@ export class SceneRenderer {
   }
 
   /**
+   * 同步地面 3 选 1 强化空投底座、第 7 房服务台、北侧 3 道路线闸门与近战电锯旋转表现。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {number} frameDeltaSeconds - 帧间隔（秒）。
+   * @returns {void}
+   */
+  syncGroundPedestalsAndGates(missionState, frameDeltaSeconds) {
+    if (this.meleeRamAttachment) {
+      this.meleeRamAttachment.leftSaw.rotation.y += frameDeltaSeconds * 16;
+      this.meleeRamAttachment.rightSaw.rotation.y -= frameDeltaSeconds * 16;
+    }
+
+    const activePedestalIds = new Set();
+    for (const pedestal of missionState.groundPedestals ?? []) {
+      if (pedestal.consumed) {
+        continue;
+      }
+      activePedestalIds.add(pedestal.id);
+      let visual = this.groundPedestalVisuals.get(pedestal.id);
+      if (!visual) {
+        visual = this.roomVisualFactory.createGroundPedestalVisual(pedestal);
+        this.groundPedestalVisuals.set(pedestal.id, visual);
+        this.worldRoot.add(visual.rootGroup);
+      }
+
+      // 落地展开动画（0.6s 内自空中降落，视觉直观提示防误触保护期）
+      const deployRatio =
+        pedestal.deployDurationSeconds > 0
+          ? pedestal.deployRemainingSeconds / pedestal.deployDurationSeconds
+          : 0;
+      visual.rootGroup.position.set(
+        pedestal.positionX,
+        0.05 + deployRatio * 6.5,
+        pedestal.positionZ,
+      );
+      visual.coreCube.rotation.y += frameDeltaSeconds * 2.6;
+      visual.coreCube.position.y = 1.65 + Math.sin(missionState.elapsedSeconds * 3.8) * 0.22;
+
+      const confirmProgress = Math.max(
+        0.01,
+        Math.min(1, pedestal.confirmElapsedSeconds / Math.max(0.05, pedestal.confirmRequiredSeconds)),
+      );
+      visual.confirmRing.scale.set(confirmProgress, confirmProgress, 1);
+    }
+
+    for (const [pedestalId, visual] of this.groundPedestalVisuals.entries()) {
+      if (!activePedestalIds.has(pedestalId)) {
+        this.worldRoot.remove(visual.rootGroup);
+        this.groundPedestalVisuals.delete(pedestalId);
+      }
+    }
+
+    const activeGateIds = new Set();
+    for (const gate of missionState.routeGates ?? []) {
+      if (!gate.active) {
+        continue;
+      }
+      activeGateIds.add(gate.id);
+      let visual = this.routeGateVisuals.get(gate.id);
+      if (!visual) {
+        visual = this.roomVisualFactory.createNorthernGateVisual(gate);
+        this.routeGateVisuals.set(gate.id, visual);
+        this.worldRoot.add(visual.rootGroup);
+      }
+      visual.energyCurtain.material.opacity =
+        0.3 + Math.sin(missionState.elapsedSeconds * 4.5) * 0.12;
+    }
+
+    for (const [gateId, visual] of this.routeGateVisuals.entries()) {
+      if (!activeGateIds.has(gateId)) {
+        this.worldRoot.remove(visual.rootGroup);
+        this.routeGateVisuals.delete(gateId);
+      }
+    }
+  }
+
+  /**
    * 清理旧关卡挂在 worldRoot 下的全部对象与索引表。
    * @returns {void}
    */
@@ -732,8 +825,11 @@ export class SceneRenderer {
     this.survivorMeshes.clear();
     this.projectileMeshes.clear();
     this.explosionMeshes.clear();
+    this.groundPedestalVisuals.clear();
+    this.routeGateVisuals.clear();
     this.entityHealthBars.clear();
     this.fortressSearchlights = [];
+    this.meleeRamAttachment = null;
     this.playerVehicleBundle = null;
   }
 }

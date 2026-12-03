@@ -1,7 +1,8 @@
 /**
- * 战中 HUD 与整备/结算面板控制器。
- * 原因：专门负责 DOM 展示与交互按钮事件转发，不直接改动战局内部状态。
+ * 战中 HUD、719 地下基地三线改装面板与生存导弹大招按钮控制器。
+ * 原因：专门负责 DOM 展示与交互事件转发，所有业务状态统一经由 GameOrchestrator 驱动。
  */
+import { BASE_UPGRADE_CATALOG } from '../generated/BaseUpgradeCatalog.js';
 import { WEAPON_RULES } from '../generated/GameTuning.js';
 import { LEVEL_CATALOG } from '../generated/LevelCatalog.js';
 import { VEHICLE_CATALOG } from '../generated/VehicleCatalog.js';
@@ -10,23 +11,21 @@ import { TacticalMinimap } from './TacticalMinimap.js';
 export class HeadsUpDisplay {
   /**
    * 绑定页面全部 UI 元素并注册交互回调。
-   * @param {{
-   *   onSelectVehicle: (vehicleId: string) => void,
-   *   onSelectLevel: (levelIndex: number) => void,
-   *   onStartMission: () => void,
-   *   onTogglePause: () => void,
-   *   onRestartMission: () => void,
-   *   onAdvanceNextLevel: () => void,
-   *   onToggleMute: () => boolean,
-   *   onChooseUpgrade: (upgradeId: string) => void
-   * }} handlers - 由启动编排器注入的交互回调集合。
+   * @param {Record<string, Function>} handlers - 由启动入口注入的编排器回调集合。
    */
   constructor(handlers) {
     this.handlers = handlers;
+    this.activeGarageTab = 'deploy';
+    this.renderedPhase = '';
+    this.renderedUpgradeSignature = '';
+    this.renderedGarageSignature = '';
+
     this.elements = {
       levelTitle: document.getElementById('hud-level-title'),
+      plateFill: document.getElementById('hud-plate-fill'),
       armorFill: document.getElementById('hud-armor-fill'),
       armorValue: document.getElementById('hud-armor-value'),
+      loadValue: document.getElementById('hud-load-value'),
       passengersValue: document.getElementById('hud-passengers-value'),
       rescuedValue: document.getElementById('hud-rescued-value'),
       weaponValue: document.getElementById('hud-weapon-value'),
@@ -39,13 +38,33 @@ export class HeadsUpDisplay {
       banner: document.getElementById('mission-banner'),
       pauseButton: document.getElementById('button-pause'),
       muteButton: document.getElementById('button-mute'),
+      missileDock: document.getElementById('missile-action-dock'),
+      missileButton: document.getElementById('button-missile-salvo'),
+      missileCountLabel: document.getElementById('missile-count-label'),
+      missileTargetLabel: document.getElementById('missile-target-label'),
+      missileModeButton: document.getElementById('button-missile-mode'),
       overlay: document.getElementById('mission-overlay'),
       overlayEyebrow: document.getElementById('overlay-eyebrow'),
       overlayHeading: document.getElementById('overlay-heading'),
       overlayDescription: document.getElementById('overlay-description'),
       setupSelectors: document.getElementById('setup-selectors'),
+      garageAlloyValue: document.getElementById('garage-alloy-value'),
+      garageFuelName: document.getElementById('garage-fuel-name'),
+      garageFuelValue: document.getElementById('garage-fuel-value'),
+      garageLoadValue: document.getElementById('garage-load-value'),
+      modeRogueliteButton: document.getElementById('button-mode-roguelite'),
+      modeClassicButton: document.getElementById('button-mode-classic'),
+      slotCannonButton: document.getElementById('button-slot-cannon'),
+      slotMeleeButton: document.getElementById('button-slot-melee'),
+      garageMissileAutoButton: document.getElementById('button-garage-missile-auto'),
+      classicLevelGroup: document.getElementById('classic-level-group'),
       vehicleList: document.getElementById('vehicle-selector-list'),
       levelList: document.getElementById('level-selector-list'),
+      equippedCoreTitle: document.getElementById('equipped-core-title'),
+      equippedCoreDesc: document.getElementById('equipped-core-desc'),
+      upgradeCoreButton: document.getElementById('button-upgrade-core'),
+      energyCoreList: document.getElementById('energy-core-list'),
+      baseUpgradeList: document.getElementById('base-upgrade-list'),
       summaryStats: document.getElementById('result-summary'),
       primaryAction: document.getElementById('button-primary-action'),
       secondaryAction: document.getElementById('button-secondary-action'),
@@ -59,12 +78,33 @@ export class HeadsUpDisplay {
     };
 
     this.tacticalMinimap = new TacticalMinimap(this.elements.minimapCanvas);
-    this.renderedPhase = '';
-    this.renderedUpgradeSignature = '';
     this.buildVehicleSelectorButtons();
     this.buildLevelSelectorButtons();
     this.bindButtonActions();
+    this.bindGarageTabs();
     this.bindUpgradeHotkeys();
+  }
+
+  /**
+   * 绑定基地三标签页（出击配装 / 能量核心 / 基地三线改装）。
+   * @returns {void}
+   */
+  bindGarageTabs() {
+    document.querySelectorAll('.garage-tab').forEach(tabButton => {
+      tabButton.addEventListener('click', () => {
+        const targetTab = tabButton.getAttribute('data-garage-tab') || 'deploy';
+        this.activeGarageTab = targetTab;
+        document.querySelectorAll('.garage-tab').forEach(item => {
+          item.classList.toggle('active', item.getAttribute('data-garage-tab') === targetTab);
+        });
+        for (const panelId of ['deploy', 'cores', 'upgrades']) {
+          const panel = document.getElementById(`garage-panel-${panelId}`);
+          if (panel) {
+            panel.hidden = panelId !== targetTab;
+          }
+        }
+      });
+    });
   }
 
   /**
@@ -86,17 +126,17 @@ export class HeadsUpDisplay {
         `<span class="card-tag">${vehicleProfile.roleTagZh}</span>`,
         `<strong>${vehicleProfile.nameZh}</strong>`,
         `<p>${vehicleProfile.descriptionZh}</p>`,
-        `<small>装甲 ${vehicleProfile.maximumHitPoints} · 载客 ${vehicleProfile.passengerCapacity} 人 · 速度 ${vehicleProfile.moveSpeed}</small>`,
+        `<small>耐久 ${vehicleProfile.maximumHitPoints} · 载客 ${vehicleProfile.passengerCapacity} 人 · 速度 ${vehicleProfile.moveSpeed}</small>`,
       ].join('');
       button.addEventListener('click', () => {
-        this.handlers.onSelectVehicle(vehicleProfile.id);
+        this.handlers.onSelectVehicle?.(vehicleProfile.id);
       });
       container.appendChild(button);
     }
   }
 
   /**
-   * 构建战区选择按钮列表。
+   * 构建经典模式战区选择按钮列表。
    * @returns {void}
    */
   buildLevelSelectorButtons() {
@@ -112,45 +152,70 @@ export class HeadsUpDisplay {
       button.dataset.levelIndex = String(index);
       button.textContent = levelDefinition.nameZh;
       button.addEventListener('click', () => {
-        this.handlers.onSelectLevel(index);
+        this.handlers.onSelectLevel?.(index);
       });
       container.appendChild(button);
     });
   }
 
   /**
-   * 绑定 HUD 顶部工具按钮与浮层操作按钮。
+   * 绑定 HUD 顶部工具按钮、导弹大招钮与基地交互按钮。
    * @returns {void}
    */
   bindButtonActions() {
-    this.elements.pauseButton?.addEventListener('click', () => {
-      this.handlers.onTogglePause();
-    });
-
+    this.elements.pauseButton?.addEventListener('click', () => this.handlers.onTogglePause?.());
     this.elements.muteButton?.addEventListener('click', () => {
-      const muted = this.handlers.onToggleMute();
+      const muted = this.handlers.onToggleMute?.();
       if (this.elements.muteButton) {
         this.elements.muteButton.textContent = muted ? '静音' : '音效开';
       }
     });
 
+    this.elements.missileButton?.addEventListener('click', () => {
+      this.handlers.onFireMissileSalvo?.();
+    });
+    this.elements.missileModeButton?.addEventListener('click', () => {
+      this.handlers.onToggleMissileAuto?.();
+    });
+    this.elements.garageMissileAutoButton?.addEventListener('click', () => {
+      this.handlers.onToggleMissileAuto?.();
+    });
+
+    this.elements.modeRogueliteButton?.addEventListener('click', () => {
+      this.handlers.onSwitchGameMode?.('roguelite');
+    });
+    this.elements.modeClassicButton?.addEventListener('click', () => {
+      this.handlers.onSwitchGameMode?.('classic');
+    });
+
+    this.elements.slotCannonButton?.addEventListener('click', () => {
+      this.handlers.onSelectPrimaryHeavySlot?.('cannon');
+    });
+    this.elements.slotMeleeButton?.addEventListener('click', () => {
+      this.handlers.onSelectPrimaryHeavySlot?.('melee');
+    });
+
+    this.elements.upgradeCoreButton?.addEventListener('click', () => {
+      this.handlers.onUpgradeEquippedCore?.();
+    });
+
     this.elements.primaryAction?.addEventListener('click', () => {
       if (this.renderedPhase === 'victory') {
-        this.handlers.onAdvanceNextLevel();
+        this.handlers.onAdvanceNextLevel?.();
       } else if (this.renderedPhase === 'paused') {
-        this.handlers.onTogglePause();
+        this.handlers.onTogglePause?.();
       } else {
-        this.handlers.onStartMission();
+        this.handlers.onStartMission?.();
       }
     });
 
     this.elements.secondaryAction?.addEventListener('click', () => {
-      this.handlers.onRestartMission();
+      this.handlers.onRestartMission?.();
     });
   }
 
   /**
-   * 绑定 1 / 2 / 3 数字快捷键，便于 PC 玩家秒选三选一战术强化卡。
+   * 绑定 1 / 2 / 3 数字快捷键（供经典模式弹窗三选一使用）。
    * @returns {void}
    */
   bindUpgradeHotkeys() {
@@ -163,16 +228,15 @@ export class HeadsUpDisplay {
         return;
       }
       const buttons = this.elements.upgradeCardList?.querySelectorAll('.upgrade-choice-card');
-      const targetButton = buttons?.[keyIndex];
-      const upgradeId = targetButton?.getAttribute('data-upgrade-id');
+      const upgradeId = buttons?.[keyIndex]?.getAttribute('data-upgrade-id');
       if (upgradeId) {
-        this.handlers.onChooseUpgrade(upgradeId);
+        this.handlers.onChooseUpgrade?.(upgradeId);
       }
     });
   }
 
   /**
-   * 应用 FTCommonTools 读取到的刘海屏与底部指示条安全区内缩。
+   * 应用 FTCommonTools 读取到的安全区内缩。
    * @param {{ top: number, right: number, bottom: number, left: number }} safeInsets - 安全区内缩（像素）。
    * @returns {void}
    */
@@ -185,61 +249,90 @@ export class HeadsUpDisplay {
   }
 
   /**
-   * 按当前战局状态、BOSS 信息与浮动摇杆状态刷新全部界面内容。
+   * 刷新 HUD、雷达、导弹按钮与 719 地下基地面板。
    * @param {Record<string, any>} missionState - 当前战局状态。
    * @param {Record<string, any> | null} bossSummary - 关底 BOSS 摘要。
-   * @param {{ active: boolean, originX: number, originY: number, knobOffsetX: number, knobOffsetY: number }} [joystickVisual] - 浮动摇杆状态。
+   * @param {Record<string, any> | null} [joystickVisual] - 浮动摇杆状态。
+   * @param {Record<string, any> | null} [progressSnapshot] - 战绩快照。
+   * @param {Record<string, any> | null} [garageSnapshot] - 719 基地档案快照。
+   * @param {Record<string, any> | null} [runState] - 当前肉鸽行程状态。
    * @returns {void}
    */
-  renderHud(missionState, bossSummary, joystickVisual = null, progressSnapshot = null) {
+  renderHud(
+    missionState,
+    bossSummary,
+    joystickVisual = null,
+    progressSnapshot = null,
+    garageSnapshot = null,
+    runState = null,
+  ) {
     const vehicle = missionState.vehicle;
-    const armorPercent = Math.max(
-      0,
-      Math.min(100, (vehicle.hitPoints / vehicle.maximumHitPoints) * 100),
-    );
+    const hullPercent = Math.max(0, Math.min(100, (vehicle.hitPoints / vehicle.maximumHitPoints) * 100));
+    const maxPlates = vehicle.maximumArmorPlates ?? 0;
+    const platePercent =
+      maxPlates > 0 ? Math.max(0, Math.min(100, ((vehicle.armorPlates ?? 0) / maxPlates) * 100)) : 0;
+
     const weaponProfile =
       WEAPON_RULES.explosiveLevels[vehicle.explosiveWeaponLevel - 1] ??
       WEAPON_RULES.explosiveLevels[0];
     const effectiveExplosiveCooldown =
       vehicle.profile.explosiveCooldownSeconds *
       (vehicle.tacticalModifiers?.explosiveCooldownMultiplier ?? 1.0);
-    const explosiveCooldownPercent = Math.max(
-      0,
-      Math.min(
-        100,
-        (1 - vehicle.explosiveCooldownRemainingSeconds / Math.max(0.1, effectiveExplosiveCooldown)) *
-          100,
-      ),
-    );
+    const explosiveCooldownPercent =
+      vehicle.primaryHeavySlot === 'melee'
+        ? 100
+        : Math.max(
+            0,
+            Math.min(
+              100,
+              (1 - vehicle.explosiveCooldownRemainingSeconds / Math.max(0.1, effectiveExplosiveCooldown)) *
+                100,
+            ),
+          );
 
     if (this.elements.levelTitle) {
       this.elements.levelTitle.textContent = missionState.levelDefinition.nameZh;
     }
+    if (this.elements.plateFill) {
+      this.elements.plateFill.style.width = `${platePercent.toFixed(1)}%`;
+    }
     if (this.elements.armorFill) {
-      this.elements.armorFill.style.width = `${armorPercent.toFixed(1)}%`;
+      this.elements.armorFill.style.width = `${hullPercent.toFixed(1)}%`;
     }
     if (this.elements.armorValue) {
-      this.elements.armorValue.textContent = `${Math.ceil(vehicle.hitPoints)} / ${vehicle.maximumHitPoints}`;
+      this.elements.armorValue.textContent =
+        maxPlates > 0
+          ? `甲 ${Math.ceil(vehicle.armorPlates ?? 0)}/${maxPlates} · 久 ${Math.ceil(vehicle.hitPoints)}`
+          : `耐久 ${Math.ceil(vehicle.hitPoints)} / ${vehicle.maximumHitPoints}`;
+    }
+    if (this.elements.loadValue) {
+      if (missionState.gameMode === 'roguelite') {
+        const overloadMark = vehicle.overloaded ? '超载!' : '';
+        this.elements.loadValue.textContent = `${vehicle.loadUsedTons}/${vehicle.loadCapacityTons}t ${overloadMark} · ${runState?.runAlloyEarned ?? 0}合`;
+      } else {
+        this.elements.loadValue.textContent = '经典模式';
+      }
     }
     if (this.elements.passengersValue) {
-      this.elements.passengersValue.textContent = `${vehicle.carriedSurvivors.length} / ${vehicle.profile.passengerCapacity}`;
-    }
-    if (this.elements.rescuedValue) {
-      this.elements.rescuedValue.textContent = `${missionState.rescuedSurvivorsCount} / ${missionState.totalSurvivorsInLevel}`;
+      this.elements.passengersValue.textContent = `${vehicle.carriedSurvivors.length}/${vehicle.profile.passengerCapacity} · 救${missionState.rescuedSurvivorsCount}`;
     }
     if (this.elements.weaponValue) {
-      const tacticSuffix = vehicle.explosiveOvercharged
-        ? ' · 过载就绪'
-        : vehicle.isBracingStationary
-          ? ' · 停驻蓄力'
-          : '';
-      this.elements.weaponValue.textContent = `Lv.${weaponProfile.level} ${weaponProfile.nameZh}${tacticSuffix}`;
+      if (vehicle.primaryHeavySlot === 'melee') {
+        this.elements.weaponValue.textContent = '近战槽 · 破城电锯撞矛';
+      } else {
+        const tacticSuffix = vehicle.explosiveOvercharged
+          ? ' · 过载就绪'
+          : vehicle.isBracingStationary
+            ? ' · 停驻蓄力'
+            : '';
+        this.elements.weaponValue.textContent = `Lv.${weaponProfile.level} ${weaponProfile.nameZh}${tacticSuffix}`;
+      }
     }
     if (this.elements.explosiveCooldownFill) {
       this.elements.explosiveCooldownFill.style.width = `${explosiveCooldownPercent.toFixed(1)}%`;
       this.elements.explosiveCooldownFill.classList.toggle(
         'overcharged',
-        Boolean(vehicle.explosiveOvercharged),
+        Boolean(vehicle.explosiveOvercharged || vehicle.primaryHeavySlot === 'melee'),
       );
     }
     if (this.elements.scoreValue) {
@@ -249,6 +342,7 @@ export class HeadsUpDisplay {
       this.elements.bestScoreValue.textContent = `最高纪录 ${String(Math.max(progressSnapshot.bestScore, missionState.score)).padStart(5, '0')}`;
     }
 
+    this.updateMissileActionDock(missionState);
     this.tacticalMinimap.renderMinimap(missionState);
     this.updateBossHealthBar(bossSummary);
     this.updateMissionBanner(missionState);
@@ -258,13 +352,176 @@ export class HeadsUpDisplay {
       missionState.levelIndex,
       progressSnapshot?.clearedLevelIds ?? [],
     );
+    this.updateGaragePanel(missionState, garageSnapshot);
     this.updateUpgradeModal(missionState);
-    this.updateOverlayState(missionState);
+    this.updateOverlayState(missionState, garageSnapshot);
   }
 
   /**
-   * 更新全屏拖曳虚拟摇杆的位置与显隐（PC 鼠标拖动与手机触屏共用）。
-   * @param {{ active: boolean, originX: number, originY: number, knobOffsetX: number, knobOffsetY: number } | null} joystickVisual - 摇杆显示状态。
+   * 刷新右下角唯一大招按钮（生存优先追踪导弹齐射）与手/自动切换状态。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @returns {void}
+   */
+  updateMissileActionDock(missionState) {
+    const dock = this.elements.missileDock;
+    if (!dock) {
+      return;
+    }
+    const visible = missionState.phase === 'playing';
+    dock.hidden = !visible;
+    if (!visible) {
+      return;
+    }
+    const vehicle = missionState.vehicle;
+    const charges = vehicle.missileCharges ?? 0;
+    const target = vehicle.lockedMissileTarget;
+    if (this.elements.missileCountLabel) {
+      this.elements.missileCountLabel.textContent = `余 ${charges} 发`;
+    }
+    if (this.elements.missileTargetLabel) {
+      this.elements.missileTargetLabel.textContent = target
+        ? `最危：${target.nameZh}`
+        : '暂无高危目标';
+    }
+    if (this.elements.missileButton) {
+      this.elements.missileButton.disabled =
+        charges <= 0 || !target || (vehicle.missileCooldownRemainingSeconds ?? 0) > 0;
+    }
+    if (this.elements.missileModeButton) {
+      const autoOn = Boolean(vehicle.missileAutoFire);
+      this.elements.missileModeButton.textContent = autoOn ? '自动' : '手动';
+      this.elements.missileModeButton.classList.toggle('auto-on', autoOn);
+    }
+  }
+
+  /**
+   * 渲染 719 地下基地资源栏、能量核心科技树与三线改装网格。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any> | null} garageSnapshot - 基地档案快照。
+   * @returns {void}
+   */
+  updateGaragePanel(missionState, garageSnapshot) {
+    if (!garageSnapshot || missionState.phase !== 'ready') {
+      return;
+    }
+    const isRoguelite = missionState.gameMode === 'roguelite';
+    this.elements.modeRogueliteButton?.classList.toggle('selected', isRoguelite);
+    this.elements.modeClassicButton?.classList.toggle('selected', !isRoguelite);
+    if (this.elements.classicLevelGroup) {
+      this.elements.classicLevelGroup.hidden = isRoguelite;
+    }
+    this.elements.slotCannonButton?.classList.toggle(
+      'selected',
+      garageSnapshot.primaryHeavySlot === 'cannon',
+    );
+    this.elements.slotMeleeButton?.classList.toggle(
+      'selected',
+      garageSnapshot.primaryHeavySlot === 'melee',
+    );
+    if (this.elements.garageMissileAutoButton) {
+      this.elements.garageMissileAutoButton.textContent = garageSnapshot.missileAutoFire
+        ? '导弹：自动托管'
+        : '导弹：手动大招';
+      this.elements.garageMissileAutoButton.classList.toggle(
+        'selected',
+        Boolean(garageSnapshot.missileAutoFire),
+      );
+    }
+
+    if (this.elements.garageAlloyValue) {
+      this.elements.garageAlloyValue.textContent = `${garageSnapshot.alloy} 合金`;
+    }
+    if (this.elements.garageFuelName) {
+      this.elements.garageFuelName.textContent = garageSnapshot.equippedCore.fuelNameZh;
+    }
+    if (this.elements.garageFuelValue) {
+      this.elements.garageFuelValue.textContent = `${garageSnapshot.currentFuelCount}`;
+    }
+    if (this.elements.garageLoadValue) {
+      const preview = garageSnapshot.loadPreview;
+      this.elements.garageLoadValue.textContent = `${preview.usedTons} / ${preview.capacityTons} 吨`;
+    }
+
+    const signature = JSON.stringify({
+      alloy: garageSnapshot.alloy,
+      coreId: garageSnapshot.equippedCore.id,
+      coreLevel: garageSnapshot.coreLevel,
+      fuel: garageSnapshot.currentFuelCount,
+      unlocked: garageSnapshot.unlockedCoreIds,
+      upgrades: garageSnapshot.baseUpgradeLevels,
+    });
+    if (signature === this.renderedGarageSignature) {
+      return;
+    }
+    this.renderedGarageSignature = signature;
+
+    // 刷新能量核心顶栏与 7 款核心科技树
+    const coreStatus = garageSnapshot.coreUpgradeStatus;
+    if (this.elements.equippedCoreTitle) {
+      this.elements.equippedCoreTitle.textContent = `${coreStatus.core.nameZh} Lv.${coreStatus.currentLevel}/${coreStatus.core.maxLevel}`;
+    }
+    if (this.elements.equippedCoreDesc) {
+      this.elements.equippedCoreDesc.textContent = `${coreStatus.core.passiveTraitZh}（升级需 ${coreStatus.nextAlloyCost} 合金 + ${coreStatus.nextFuelCost} ${coreStatus.core.fuelNameZh}）`;
+    }
+    if (this.elements.upgradeCoreButton) {
+      this.elements.upgradeCoreButton.disabled = !coreStatus.canUpgrade;
+      this.elements.upgradeCoreButton.textContent =
+        coreStatus.currentLevel >= coreStatus.core.maxLevel
+          ? '核心已满级'
+          : `升级核心（${coreStatus.nextAlloyCost}合 + ${coreStatus.nextFuelCost}燃）`;
+    }
+
+    if (this.elements.energyCoreList) {
+      this.elements.energyCoreList.innerHTML = '';
+      for (const core of garageSnapshot.energyCores) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `garage-item-card${core.equipped ? ' equipped' : ''}`;
+        const actionLabel = core.equipped
+          ? `已装配 · Lv.${core.level}`
+          : core.unlocked
+            ? `点击切换 · Lv.${core.level}`
+            : `解锁需 ${core.unlockAlloyCost} 合金`;
+        button.innerHTML = [
+          `<span class="item-meta">${core.tierLabelZh} · 载重 ${core.baseLoadTons}t</span>`,
+          `<strong>${core.nameZh}</strong>`,
+          `<p>${core.passiveTraitZh}</p>`,
+          `<small>${actionLabel}（掉落：${core.fuelNameZh}）</small>`,
+        ].join('');
+        button.addEventListener('click', () => {
+          this.handlers.onSelectOrUnlockCore?.(core.id);
+        });
+        this.elements.energyCoreList.appendChild(button);
+      }
+    }
+
+    // 刷新基地三线改造卡片（车载武器 / 车载装备 / 车辆动力）
+    if (this.elements.baseUpgradeList) {
+      this.elements.baseUpgradeList.innerHTML = '';
+      for (const item of BASE_UPGRADE_CATALOG) {
+        const level = garageSnapshot.baseUpgradeLevels[item.id] ?? 0;
+        const nextCost = item.baseAlloyCost + level * item.costStepAlloy;
+        const isMax = level >= item.maxLevel;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `garage-item-card${level > 0 ? ' equipped' : ''}`;
+        button.innerHTML = [
+          `<span class="item-meta">${item.categoryZh} · Lv.${level}/${item.maxLevel}</span>`,
+          `<strong>${item.nameZh}</strong>`,
+          `<p>${item.descriptionZh}</p>`,
+          `<small>${isMax ? '已满级' : `升级：${nextCost} 合金`}</small>`,
+        ].join('');
+        button.addEventListener('click', () => {
+          this.handlers.onUpgradeBaseItem?.(item.id);
+        });
+        this.elements.baseUpgradeList.appendChild(button);
+      }
+    }
+  }
+
+  /**
+   * 更新全屏浮动摇杆显示位置。
+   * @param {Record<string, any> | null} joystickVisual - 摇杆显示状态。
    * @returns {void}
    */
   updateFloatingJoystick(joystickVisual) {
@@ -284,7 +541,7 @@ export class HeadsUpDisplay {
   }
 
   /**
-   * 刷新关底 BOSS 血条显隐与进度。
+   * 刷新关底 BOSS 血条。
    * @param {Record<string, any> | null} bossSummary - BOSS 摘要。
    * @returns {void}
    */
@@ -308,7 +565,7 @@ export class HeadsUpDisplay {
   }
 
   /**
-   * 刷新顶部战况播报横幅。
+   * 刷新顶部战况横幅。
    * @param {Record<string, any>} missionState - 战局状态。
    * @returns {void}
    */
@@ -326,7 +583,7 @@ export class HeadsUpDisplay {
   }
 
   /**
-   * 渲染 719 空投三选一战术强化浮层。
+   * 渲染经典模式弹窗三选一（Roguelite 模式改用地面实体底座零弹窗）。
    * @param {Record<string, any>} missionState - 战局状态。
    * @returns {void}
    */
@@ -365,18 +622,16 @@ export class HeadsUpDisplay {
         `<strong>${card.nameZh}</strong>`,
         `<p>${card.descriptionZh}</p>`,
       ].join('');
-      button.addEventListener('click', () => {
-        this.handlers.onChooseUpgrade(card.id);
-      });
+      button.addEventListener('click', () => this.handlers.onChooseUpgrade?.(card.id));
       cardList.appendChild(button);
     });
   }
 
   /**
-   * 高亮当前选中的载具与战区按钮，并标记已解放战区。
+   * 高亮当前选中的载具与经典模式战区。
    * @param {string} activeVehicleId - 选中载具编号。
    * @param {number} activeLevelIndex - 选中关卡索引。
-   * @param {string[]} clearedLevelIds - 已解放战区编号数组。
+   * @param {string[]} clearedLevelIds - 已解放战区编号。
    * @returns {void}
    */
   updateSelectionHighlight(activeVehicleId, activeLevelIndex, clearedLevelIds = []) {
@@ -397,11 +652,12 @@ export class HeadsUpDisplay {
   }
 
   /**
-   * 根据战局阶段切换开场、暂停、胜利或战损浮层。
+   * 切换开场基地、暂停、胜利或战损浮层。
    * @param {Record<string, any>} missionState - 战局状态。
+   * @param {Record<string, any> | null} garageSnapshot - 基地快照。
    * @returns {void}
    */
-  updateOverlayState(missionState) {
+  updateOverlayState(missionState, garageSnapshot) {
     if (this.renderedPhase === missionState.phase && missionState.phase !== 'ready') {
       return;
     }
@@ -428,52 +684,57 @@ export class HeadsUpDisplay {
     if (this.elements.summaryStats) {
       this.elements.summaryStats.hidden = isReady || isPaused;
       if (!isReady && !isPaused) {
-        this.elements.summaryStats.textContent = `总积分 ${missionState.score} · 成功撤离幸存者 ${missionState.rescuedSurvivorsCount}/${missionState.totalSurvivorsInLevel} · 击毁天启机械 ${missionState.enemiesDestroyedCount}`;
+        const settlement = garageSnapshot?.lastRunSettlement;
+        const settlementText =
+          missionState.gameMode === 'roguelite' && settlement
+            ? ` · 带回基地：+${settlement.netAlloy} 合金、+${settlement.fuelEarned} ${settlement.fuelNameZh}`
+            : '';
+        this.elements.summaryStats.textContent = `总积分 ${missionState.score} · 击毁敌军 ${missionState.enemiesDestroyedCount}${settlementText}`;
       }
     }
 
     if (isReady) {
       this.setOverlayTexts(
-        '大寂灭后第 50 年 · 719 外勤突击档案',
+        '大寂灭后第 50 年 · 719 地下基地整备中心',
         '废土要塞',
-        missionState.levelDefinition.briefingZh,
-        '出击任务',
+        missionState.levelDefinition.briefingZh || '清房后开车踩地面底座三选一，驶入北侧三道闸门推进 8 房章节。',
+        missionState.gameMode === 'roguelite' ? '出击第 1 房（8 房肉鸽）' : '出击经典战区',
         '',
       );
     } else if (isPaused) {
       this.setOverlayTexts(
         '战区态势冻结',
         '行动暂停',
-        '检查载具护甲与营救人数后继续向北突进。',
+        '检查外挂装甲板、核心负载与导弹余量后继续推进。',
         '继续突击',
-        '重新部署',
+        '返回基地整备',
       );
     } else if (isVictory) {
       this.setOverlayTexts(
-        '天启据点已摧毁',
-        '战区解放！',
-        '早期抹杀者原型机已失去信号，719 救援车队安全掌控该段防线。',
-        '突入下一战区',
-        '重玩本战区',
+        '天启要塞核心已摧毁',
+        missionState.gameMode === 'roguelite' ? '本章 8 房凯旋！' : '战区解放！',
+        '带回的合金与能量核心燃料已自动入库，回基地升级反应堆与三线装备后再战！',
+        missionState.gameMode === 'roguelite' ? '返回基地整备' : '突入下一战区',
+        '立刻再开一局',
       );
     } else {
       this.setOverlayTexts(
-        '载具装甲击穿',
-        '突击受挫',
-        '先利用榴弹远程拆毁固定炮台，并及时前往 719 撤离坪交付幸存者修复装甲。',
-        '再次出击',
-        '返回整备车库',
+        '车体耐久耗尽',
+        '突击撤退',
+        '本局搜集的合金与能量核心燃料已安全带回 719 基地，升级装甲板或更换能量核心后再冲！',
+        '立刻再次出击',
+        '返回基地整备',
       );
     }
   }
 
   /**
-   * 批量写入浮层标题、说明与按钮文案。
+   * 批量写入浮层文本与按钮标签。
    * @param {string} eyebrow - 眉标文案。
    * @param {string} heading - 主标题。
    * @param {string} description - 描述文本。
    * @param {string} primaryLabel - 主按钮文案。
-   * @param {string} secondaryLabel - 次按钮文案（空字符串时隐藏）。
+   * @param {string} secondaryLabel - 次按钮文案。
    * @returns {void}
    */
   setOverlayTexts(eyebrow, heading, description, primaryLabel, secondaryLabel) {
