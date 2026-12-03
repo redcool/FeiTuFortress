@@ -210,7 +210,11 @@ export class HeadsUpDisplay {
     });
 
     this.elements.secondaryAction?.addEventListener('click', () => {
-      this.handlers.onRestartMission?.();
+      if (this.renderedPhase === 'ready') {
+        this.handlers.onResumeCheckpoint?.();
+      } else {
+        this.handlers.onRestartMission?.();
+      }
     });
   }
 
@@ -449,11 +453,73 @@ export class HeadsUpDisplay {
       fuel: garageSnapshot.currentFuelCount,
       unlocked: garageSnapshot.unlockedCoreIds,
       upgrades: garageSnapshot.baseUpgradeLevels,
+      ownedVehicles: garageSnapshot.ownedVehicleIds,
+      rentedVehicle: garageSnapshot.rentedVehicleId,
+      rescuedTotal: garageSnapshot.totalRescuedSurvivors,
+      selectedVehicle: missionState.vehicle.profile.id,
     });
     if (signature === this.renderedGarageSignature) {
       return;
     }
     this.renderedGarageSignature = signature;
+
+    // 刷新 719 战车底盘卡片（支持已拥有直选 / 0 门槛租用 / 合金购买 / 营救成就解锁进度）
+    if (this.elements.vehicleList && Array.isArray(garageSnapshot.vehicles)) {
+      this.elements.vehicleList.innerHTML = '';
+      for (const vehicle of garageSnapshot.vehicles) {
+        const card = document.createElement('div');
+        card.className = `selector-card${missionState.vehicle.profile.id === vehicle.id ? ' selected' : ''}`;
+        card.dataset.vehicleId = vehicle.id;
+
+        const statusLine = vehicle.owned
+          ? '状态：已入库（点击出击）'
+          : vehicle.rented
+            ? '状态：已租用（结算扣 35% 合金税）'
+            : `未解锁 · 救人成就 ${vehicle.rescueProgress}/${vehicle.rescueAchievementTarget}`;
+
+        card.innerHTML = [
+          `<span class="card-tag">${vehicle.roleTagZh}</span>`,
+          `<strong>${vehicle.nameZh}</strong>`,
+          `<p>${vehicle.descriptionZh}</p>`,
+          `<small>耐久 ${vehicle.maximumHitPoints} · 载客 ${vehicle.passengerCapacity} · 速度 ${vehicle.moveSpeed}</small>`,
+          `<small style="color:#ffd159;display:block;margin-top:4px;">${statusLine}</small>`,
+        ].join('');
+
+        if (vehicle.owned) {
+          card.style.cursor = 'pointer';
+          card.addEventListener('click', () => this.handlers.onSelectVehicle?.(vehicle.id));
+        } else {
+          const actionRow = document.createElement('div');
+          actionRow.className = 'mode-switch-row';
+          actionRow.style.marginTop = '8px';
+
+          const rentBtn = document.createElement('button');
+          rentBtn.type = 'button';
+          rentBtn.className = `level-pill${vehicle.rented ? ' selected' : ''}`;
+          rentBtn.textContent = vehicle.rented ? '租用出击中' : '0 门槛租用';
+          rentBtn.addEventListener('click', event => {
+            event.stopPropagation();
+            this.handlers.onRentVehicle?.(vehicle.id);
+          });
+
+          const buyBtn = document.createElement('button');
+          buyBtn.type = 'button';
+          buyBtn.className = 'level-pill';
+          buyBtn.textContent = `买断 ${vehicle.purchaseAlloyCost} 合金`;
+          buyBtn.disabled = garageSnapshot.alloy < vehicle.purchaseAlloyCost;
+          buyBtn.addEventListener('click', event => {
+            event.stopPropagation();
+            this.handlers.onPurchaseVehicle?.(vehicle.id);
+          });
+
+          actionRow.appendChild(rentBtn);
+          actionRow.appendChild(buyBtn);
+          card.appendChild(actionRow);
+        }
+
+        this.elements.vehicleList.appendChild(card);
+      }
+    }
 
     // 刷新能量核心顶栏与 7 款核心科技树
     const coreStatus = garageSnapshot.coreUpgradeStatus;
@@ -694,12 +760,17 @@ export class HeadsUpDisplay {
     }
 
     if (isReady) {
+      const checkpoint = garageSnapshot?.checkpointSummary;
+      const resumeLabel =
+        missionState.gameMode === 'roguelite' && checkpoint
+          ? `继续上次进度（${checkpoint.chapterNameZh} · 房 ${checkpoint.roomNumber}/${checkpoint.totalRooms}）`
+          : '';
       this.setOverlayTexts(
         '大寂灭后第 50 年 · 719 地下基地整备中心',
         '废土要塞',
         missionState.levelDefinition.briefingZh || '清房后开车踩地面底座三选一，驶入北侧三道闸门推进 8 房章节。',
-        missionState.gameMode === 'roguelite' ? '出击第 1 房（8 房肉鸽）' : '出击经典战区',
-        '',
+        missionState.gameMode === 'roguelite' ? '出击第 1 房（4 章 × 8 房肉鸽）' : '出击经典战区',
+        resumeLabel,
       );
     } else if (isPaused) {
       this.setOverlayTexts(
@@ -710,12 +781,24 @@ export class HeadsUpDisplay {
         '返回基地整备',
       );
     } else if (isVictory) {
+      const canContinueChapter =
+        missionState.gameMode === 'roguelite' && Boolean(garageSnapshot?.hasNextChapter);
       this.setOverlayTexts(
         '天启要塞核心已摧毁',
-        missionState.gameMode === 'roguelite' ? '本章 8 房凯旋！' : '战区解放！',
-        '带回的合金与能量核心燃料已自动入库，回基地升级反应堆与三线装备后再战！',
-        missionState.gameMode === 'roguelite' ? '返回基地整备' : '突入下一战区',
-        '立刻再开一局',
+        canContinueChapter
+          ? '本章 8 房攻克！'
+          : missionState.gameMode === 'roguelite'
+            ? '四大战区全线凯旋！'
+            : '战区解放！',
+        canContinueChapter
+          ? '合金与能量核心燃料已入库，可携当前满配流派直接突入下一大章，或返回 719 基地升级反应堆！'
+          : '带回的合金与能量核心燃料已自动入库，回基地升级反应堆与三线装备后再战！',
+        canContinueChapter
+          ? '突入下一大章（保留构筑）'
+          : missionState.gameMode === 'roguelite'
+            ? '返回基地整备'
+            : '突入下一战区',
+        canContinueChapter ? '凯旋返回基地整备' : '立刻再开一局',
       );
     } else {
       this.setOverlayTexts(

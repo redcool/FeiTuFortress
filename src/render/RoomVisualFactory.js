@@ -3,7 +3,7 @@
  * 原因：构建地面 3 选 1 强化空投底座（含世界空间醒目标签牌与悬停确认环）、
  *       北侧 3 道战区路线闸门与近战电锯撞矛车头挂件，无浏览器 Canvas 环境自动降级为几何指示牌。
  */
-import * as THREE from '../../vendor/three.module.js';
+import * as THREE from '../../vendor/three.module.min.js';
 
 export class RoomVisualFactory {
   /**

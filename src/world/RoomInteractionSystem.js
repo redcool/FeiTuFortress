@@ -20,18 +20,19 @@ export class RoomInteractionSystem {
    * @returns {Array<Record<string, any>>} 生成的底座列表。
    */
   spawnGroundUpgradePedestals(missionState, upgradeCards, rarityTier = 0) {
-    const rarity = RARITY_STYLES[Math.max(0, Math.min(RARITY_STYLES.length - 1, rarityTier))];
     const count = upgradeCards.length;
     const spacingX = 8.4;
     const baseZ = -missionState.levelDefinition.length * 0.56;
     const pedestals = upgradeCards.map((card, index) => {
+      const cardRarityTier = card.isDuo ? 2 : (card.rarityTier ?? rarityTier);
+      const rarity = RARITY_STYLES[Math.max(0, Math.min(RARITY_STYLES.length - 1, cardRarityTier))];
       const offsetX = (index - (count - 1) * 0.5) * spacingX;
       return {
         id: `pedestal_${missionState.serialCounter + index + 1}`,
         kind: 'upgrade',
         card,
         rarityId: rarity.id,
-        rarityLabelZh: rarity.labelZh,
+        rarityLabelZh: card.isDuo ? '双系传奇' : rarity.labelZh,
         accentColor: rarity.colorHex,
         titleZh: card.nameZh,
         shortBadgeZh: card.shortBadgeZh || card.tagZh,

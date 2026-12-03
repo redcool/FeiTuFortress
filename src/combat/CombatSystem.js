@@ -22,9 +22,14 @@ export class CombatSystem {
     if (!lockedTarget || vehicle.machineGunCooldownRemainingSeconds > 0) {
       return null;
     }
-    vehicle.machineGunCooldownRemainingSeconds = vehicle.profile.machineGunCooldownSeconds;
+    const modifiers = vehicle.tacticalModifiers;
+    vehicle.machineGunCooldownRemainingSeconds =
+      vehicle.profile.machineGunCooldownSeconds * (modifiers?.machineGunCooldownMultiplier ?? 1.0);
     const muzzleOffset = vehicle.profile.collisionRadius + 0.65;
-    const projectileCount = Math.max(1, vehicle.tacticalModifiers?.machineGunProjectileCount ?? 1);
+    const projectileCount = Math.max(1, modifiers?.machineGunProjectileCount ?? 1);
+    const passengerAura =
+      1 + (modifiers?.passengerDamageBonusPerSurvivor ?? 0) * vehicle.carriedSurvivors.length;
+    const effectiveRange = WEAPON_RULES.machineGunRange * (modifiers?.machineGunRangeMultiplier ?? 1.0);
     const perpendicularX = -lockedTarget.directionZ;
     const perpendicularZ = lockedTarget.directionX;
     let firstProjectile = null;
@@ -46,15 +51,51 @@ export class CombatSystem {
         radius: WEAPON_RULES.machineGunRadius,
         damage: Math.round(
           vehicle.profile.machineGunDamage *
-            (vehicle.tacticalModifiers?.machineGunDamageMultiplier ?? 1.0),
+            (modifiers?.machineGunDamageMultiplier ?? 1.0) *
+            passengerAura,
         ),
-        remainingDistance: WEAPON_RULES.machineGunRange,
+        bossBonusRatio: modifiers?.bossMachineGunBonus ?? 0,
+        remainingDistance: effectiveRange,
         expired: false,
       };
       missionState.projectiles.push(projectile);
       if (!firstProjectile) {
         firstProjectile = projectile;
       }
+    }
+
+    // 双系联动《弹雨榴弹协同》：车载机枪每发射 6 次，免费附带 1 枚微型破甲榴弹！
+    vehicle.machineGunShotsFiredCount = (vehicle.machineGunShotsFiredCount ?? 0) + 1;
+    if (modifiers?.duoBulletGrenadeActive && vehicle.machineGunShotsFiredCount % 6 === 0) {
+      const miniDistance = Math.max(2.0, Math.min(24, lockedTarget.distance - muzzleOffset));
+      const miniSpeed = 24;
+      missionState.projectiles.push({
+        id: ++missionState.serialCounter,
+        faction: 'player',
+        kind: 'explosive',
+        weaponLevel: 1,
+        overcharged: false,
+        positionX: vehicle.positionX + lockedTarget.directionX * muzzleOffset,
+        positionY: 1.25,
+        positionZ: vehicle.positionZ + lockedTarget.directionZ * muzzleOffset,
+        velocityX: lockedTarget.directionX * miniSpeed,
+        velocityZ: lockedTarget.directionZ * miniSpeed,
+        directionX: lockedTarget.directionX,
+        directionZ: lockedTarget.directionZ,
+        radius: 0.45,
+        damage: Math.round(
+          vehicle.profile.explosiveBaseDamage *
+            0.55 *
+            (modifiers?.explosiveDamageMultiplier ?? 1.0) *
+            passengerAura,
+        ),
+        blastRadius: 3.4 * (modifiers?.explosiveRadiusMultiplier ?? 1.0),
+        arcHeight: 2.2,
+        elapsedFlightSeconds: 0,
+        flightDurationSeconds: miniDistance / miniSpeed,
+        splitClusterCount: 0,
+        expired: false,
+      });
     }
 
     return {
@@ -124,7 +165,7 @@ export class CombatSystem {
       arcHeight: levelProfile.arcHeight,
       elapsedFlightSeconds: 0,
       flightDurationSeconds,
-      splitClusterCount: levelProfile.splitClusterCount,
+      splitClusterCount: levelProfile.splitClusterCount + (modifiers?.bonusClusterFragments ?? 0),
       expired: false,
     };
     missionState.projectiles.push(projectile);
@@ -157,7 +198,9 @@ export class CombatSystem {
     const salvoCount = ROGUELITE_RULES.missileSalvoCount ?? 3;
     const modifiers = vehicle.tacticalModifiers;
     const baseDamage = Math.round(
-      (missileProfile?.baseDamage ?? 72) * (modifiers?.explosiveDamageMultiplier ?? 1.0),
+      (missileProfile?.baseDamage ?? 72) *
+        (modifiers?.explosiveDamageMultiplier ?? 1.0) *
+        (modifiers?.missileDamageMultiplier ?? 1.0),
     );
     const blastRadius =
       (ROGUELITE_RULES.missileBlastRadius ?? 4.6) * (modifiers?.explosiveRadiusMultiplier ?? 1.0);
@@ -269,6 +312,65 @@ export class CombatSystem {
       });
     }
     return meleeEvents;
+  }
+
+  /**
+   * 双系联动《移动炮垒》：载具停驻蓄力时每 1.2 秒释放脉冲冲击波，震退并灼伤周围近身敌军。
+   * @param {Record<string, any>} missionState - 战局状态。
+   * @param {number} deltaSeconds - 步进时间（秒）。
+   * @returns {Array<Record<string, any>>} 触发的脉冲事件列表。
+   */
+  updateMobileBastionPulse(missionState, deltaSeconds) {
+    /** @type {Array<Record<string, any>>} */
+    const pulseEvents = [];
+    const vehicle = missionState.vehicle;
+    if (!vehicle.tacticalModifiers?.duoMobileBastionActive) {
+      return pulseEvents;
+    }
+    vehicle.bastionPulseCooldownSeconds = Math.max(
+      0,
+      (vehicle.bastionPulseCooldownSeconds ?? 0) - deltaSeconds,
+    );
+    if (!vehicle.isBracingStationary || vehicle.bastionPulseCooldownSeconds > 0) {
+      return pulseEvents;
+    }
+
+    const pulseRadius = 7.6;
+    let affected = false;
+    for (const enemy of missionState.enemies) {
+      if (enemy.destroyed) {
+        continue;
+      }
+      const offsetX = enemy.positionX - vehicle.positionX;
+      const offsetZ = enemy.positionZ - vehicle.positionZ;
+      const distance = Math.hypot(offsetX, offsetZ);
+      if (distance <= pulseRadius) {
+        this.applyDamageToEnemy(missionState, enemy, 38, pulseEvents);
+        if (enemy.behavior !== 'turret' && enemy.behavior !== 'fortress_boss' && distance > 0.05) {
+          enemy.positionX += (offsetX / distance) * 3.0;
+          enemy.positionZ += (offsetZ / distance) * 3.0;
+        }
+        affected = true;
+      }
+    }
+    if (affected) {
+      vehicle.bastionPulseCooldownSeconds = 1.2;
+      missionState.explosions.push({
+        id: ++missionState.serialCounter,
+        positionX: vehicle.positionX,
+        positionZ: vehicle.positionZ,
+        radius: pulseRadius,
+        durationSeconds: 0.3,
+        remainingSeconds: 0.3,
+      });
+      pulseEvents.push({
+        kind: 'explosion',
+        positionX: vehicle.positionX,
+        positionZ: vehicle.positionZ,
+        radius: pulseRadius,
+      });
+    }
+    return pulseEvents;
   }
 
   /**
@@ -505,9 +607,13 @@ export class CombatSystem {
       );
       if (distance <= enemy.collisionRadius + projectile.radius) {
         projectile.expired = true;
+        const heavyTargetBonus =
+          enemy.behavior === 'turret' || enemy.behavior === 'fortress_boss'
+            ? 1 + (projectile.bossBonusRatio ?? 0)
+            : 1.0;
         const effectiveDamage = Math.max(
           1,
-          Math.round(projectile.damage * enemy.definition.machineGunResistance),
+          Math.round(projectile.damage * enemy.definition.machineGunResistance * heavyTargetBonus),
         );
         this.applyDamageToEnemy(missionState, enemy, effectiveDamage, frameEvents);
         return;

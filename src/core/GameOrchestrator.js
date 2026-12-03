@@ -21,6 +21,7 @@ import { BattlefieldMap } from '../world/BattlefieldMap.js';
 import { RoomInteractionSystem } from '../world/RoomInteractionSystem.js';
 import { BaseGarageSystem } from './BaseGarageSystem.js';
 import { GameStateFactory } from './GameStateFactory.js';
+import { RunCheckpointStorage } from './RunCheckpointStorage.js';
 import { RunDirector } from './RunDirector.js';
 
 export class GameOrchestrator {
@@ -41,6 +42,9 @@ export class GameOrchestrator {
     this.rescueSystem = new RescueSystem();
     this.enemySystem = new EnemySystem();
     this.baseGarageSystem = new BaseGarageSystem({
+      ignoreStorage: Boolean(options.ignoreStorage),
+    });
+    this.runCheckpointStorage = new RunCheckpointStorage({
       ignoreStorage: Boolean(options.ignoreStorage),
     });
     this.runDirector = new RunDirector();
@@ -73,12 +77,116 @@ export class GameOrchestrator {
    * @returns {Record<string, any>}
    */
   getGarageSnapshot() {
+    const checkpoint = this.runCheckpointStorage.loadCheckpoint();
     return {
       ...this.baseGarageSystem.getSnapshot(),
+      vehicles: this.baseGarageSystem.listVehiclesForDisplay(),
       energyCores: this.baseGarageSystem.listEnergyCoresForDisplay(),
       coreUpgradeStatus: this.baseGarageSystem.getEquippedCoreUpgradeStatus(),
       lastRunSettlement: this.lastRunSettlement,
+      hasNextChapter: this.runDirector.hasNextChapter(this.runState),
+      checkpointSummary: checkpoint
+        ? {
+            chapterNameZh: checkpoint.runState.chapterNameZh,
+            roomNumber: checkpoint.runState.currentRoomNumber,
+            totalRooms: checkpoint.runState.totalRooms,
+            vehicleId: checkpoint.vehicleId,
+          }
+        : null,
     };
+  }
+
+  /**
+   * 基地操作：永久购买未拥有的 719 战车底盘。
+   * @param {string} vehicleId - 目标载具编号。
+   * @returns {{ purchased: boolean, reason: string }}
+   */
+  purchaseVehicle(vehicleId) {
+    const result = this.baseGarageSystem.purchaseVehicle(vehicleId);
+    if (result.purchased) {
+      this.selectedVehicleId = vehicleId;
+      if (this.missionState.phase === 'ready') {
+        this.resetMission('ready');
+      }
+    }
+    return result;
+  }
+
+  /**
+   * 基地操作：零门槛租用高阶战车（单局结算自动扣除 35% 合金税）。
+   * @param {string} vehicleId - 目标载具编号。
+   * @returns {{ rented: boolean, vehicleId: string }}
+   */
+  rentAndSelectVehicle(vehicleId) {
+    const result = this.baseGarageSystem.rentVehicleForNextRun(vehicleId);
+    this.selectedVehicleId = vehicleId;
+    if (this.missionState.phase === 'ready') {
+      this.resetMission('ready');
+    }
+    return result;
+  }
+
+  /**
+   * 从本地断点继续上一次未打完的 Roguelite 战局。
+   * @returns {boolean} 是否成功恢复断点。
+   */
+  resumeRunFromCheckpoint() {
+    const checkpoint = this.runCheckpointStorage.loadCheckpoint();
+    if (!checkpoint) {
+      return false;
+    }
+    this.gameMode = 'roguelite';
+    this.selectedVehicleId = checkpoint.vehicleId ?? this.selectedVehicleId;
+    this.runState = checkpoint.runState;
+    const roomDefinition = this.runDirector.buildCurrentRoomLevelDefinition(this.runState);
+    const garageSnapshot = this.baseGarageSystem.getSnapshot();
+    this.missionState = this.stateFactory.createMissionState(0, this.selectedVehicleId, {
+      customLevelDefinition: roomDefinition,
+      garageSnapshot,
+      carryOverVehicle: checkpoint.carryOverVehicle,
+      gameMode: 'roguelite',
+    });
+    this.missionState.phase = 'playing';
+    this.syncVehicleLoadState();
+    this.dispatchEvent({
+      kind: 'room_transitioned',
+      roomNumber: this.runState.currentRoomNumber,
+      levelId: roomDefinition.id,
+    });
+    return true;
+  }
+
+  /**
+   * 击败当前章关底 BOSS 后，携全部强化构筑直接突入下一大章第 1 房。
+   * @returns {boolean} 是否成功进入下一章。
+   */
+  continueToNextRogueliteChapter() {
+    if (this.gameMode !== 'roguelite' || !this.runState) {
+      return false;
+    }
+    const previousVehicle = this.missionState.vehicle;
+    const carryOver = this.captureVehicleCarryOver(previousVehicle);
+    const advanced = this.runDirector.advanceToNextChapter(this.runState);
+    if (!advanced) {
+      return false;
+    }
+    const nextRoomDefinition = this.runDirector.buildCurrentRoomLevelDefinition(this.runState);
+    const garageSnapshot = this.baseGarageSystem.getSnapshot();
+    this.missionState = this.stateFactory.createMissionState(0, this.selectedVehicleId, {
+      customLevelDefinition: nextRoomDefinition,
+      garageSnapshot,
+      carryOverVehicle: carryOver,
+      gameMode: 'roguelite',
+    });
+    this.missionState.phase = 'playing';
+    this.syncVehicleLoadState();
+    this.saveCurrentRunCheckpoint();
+    this.dispatchEvent({
+      kind: 'room_transitioned',
+      roomNumber: this.runState.currentRoomNumber,
+      levelId: nextRoomDefinition.id,
+    });
+    return true;
   }
 
   /**
@@ -421,7 +529,13 @@ export class GameOrchestrator {
       }
     }
 
-    // 3. 推进所有弹道与爆炸结算
+    // 3. 推进所有弹道、移动炮垒脉冲波与爆炸结算
+    const bastionEvents = this.combatSystem.updateMobileBastionPulse(
+      this.missionState,
+      clampedDeltaSeconds,
+    );
+    collectedEvents.push(...bastionEvents);
+
     const combatEvents = this.combatSystem.updateCombat(
       this.missionState,
       clampedDeltaSeconds,
@@ -500,6 +614,16 @@ export class GameOrchestrator {
           this.runState.runAlloyEarned += 10;
           this.missionState.vehicle.turboBoostRemainingSeconds =
             this.missionState.vehicle.tacticalModifiers?.turboDurationSeconds ?? 2.0;
+          // 双系联动《红披风护卫装甲》：每撤离 1 名幸存者永久提升外挂装甲板上限 +15、回复 25 装甲并补 1 发导弹！
+          if (this.missionState.vehicle.tacticalModifiers?.duoRedCloakAegisActive) {
+            this.missionState.vehicle.maximumArmorPlates += 15;
+            this.missionState.vehicle.armorPlates = Math.min(
+              this.missionState.vehicle.maximumArmorPlates,
+              this.missionState.vehicle.armorPlates + 25,
+            );
+            this.missionState.vehicle.missileCharges =
+              (this.missionState.vehicle.missileCharges ?? 0) + 1;
+          }
         }
         if (domainEvent.shouldUpgradeWeapon) {
           const upgrade = this.vehicleController.upgradeExplosiveWeapon(this.missionState);
@@ -531,6 +655,7 @@ export class GameOrchestrator {
         const applied = this.tacticalUpgradeSystem.applyUpgradeChoice(
           this.missionState,
           pedestal.card.id,
+          pedestal.card.rarityTier ?? 0,
         );
         if (applied.applied && applied.card) {
           this.setMissionBanner(
@@ -641,8 +766,11 @@ export class GameOrchestrator {
     // 常规/前哨/救援/精英房清剿：结算合金与自适应核心燃料，并空投地面 3 选 1 底座（无弹窗！）
     const routeMeta = this.runState.currentRouteMeta;
     const bonuses = this.baseGarageSystem.computeBaseBonuses();
+    const alloyScale = this.missionState.levelDefinition.alloyRewardScale ?? 1.0;
     this.runState.roomsClearedCount += 1;
-    this.runState.runAlloyEarned += ROGUELITE_RULES.alloyPerRoomClear + (routeMeta.alloyBonus ?? 0);
+    this.runState.runAlloyEarned += Math.round(
+      (ROGUELITE_RULES.alloyPerRoomClear + (routeMeta.alloyBonus ?? 0)) * alloyScale,
+    );
     this.runState.runFuelEarned += Math.max(
       1,
       Math.round(ROGUELITE_RULES.fuelPerRoomClear * bonuses.coreFuelDropMultiplier),
@@ -650,12 +778,25 @@ export class GameOrchestrator {
     this.missionState.vehicle.turboBoostRemainingSeconds =
       this.missionState.vehicle.tacticalModifiers?.turboDurationSeconds ?? 2.0;
 
+    // 若已装配“过房空投补甲”强化，清房自动补回外挂装甲板
+    const roomClearArmorRepair =
+      this.missionState.vehicle.tacticalModifiers?.roomClearArmorRepair ?? 0;
+    if (roomClearArmorRepair > 0 && this.missionState.vehicle.maximumArmorPlates > 0) {
+      this.missionState.vehicle.armorPlates = Math.min(
+        this.missionState.vehicle.maximumArmorPlates,
+        this.missionState.vehicle.armorPlates + roomClearArmorRepair,
+      );
+    }
+
     // 顺手营救了本房幸存者或走高危精英路线可把地面 3 选 1 奖励提档！
     const rarityTier = Math.min(
       2,
       (routeMeta.rarityShift ?? 0) + (this.missionState.roomRescuedCount > 0 ? 1 : 0),
     );
-    const upgradeChoices = this.tacticalUpgradeSystem.rollUpgradeChoices(this.missionState);
+    const upgradeChoices = this.tacticalUpgradeSystem.rollUpgradeChoices(this.missionState, {
+      preferredFaction: routeMeta.rewardFaction ?? null,
+      rarityTier,
+    });
     if (upgradeChoices.length > 0) {
       this.roomInteractionSystem.spawnGroundUpgradePedestals(
         this.missionState,
@@ -727,16 +868,12 @@ export class GameOrchestrator {
   }
 
   /**
-   * 驶入北侧战区闸门后无缝切入下一房间，保留战车耐久、装甲板、导弹发数与全部强化构筑。
-   * @param {Record<string, any>} chosenRoute - 玩家选择的闸门路线配置。
-   * @returns {void}
+   * 提取跨房/跨章继承的载具状态快照（供房间切换与断点存盘共用）。
+   * @param {Record<string, any>} previousVehicle - 上一房载具状态。
+   * @returns {Record<string, any>}
    */
-  transitionToNextRogueliteRoom(chosenRoute) {
-    if (!this.runState) {
-      return;
-    }
-    const previousVehicle = this.missionState.vehicle;
-    const carryOver = {
+  captureVehicleCarryOver(previousVehicle) {
+    return {
       score: this.missionState.score,
       hitPoints: previousVehicle.hitPoints,
       maximumHitPoints: previousVehicle.maximumHitPoints,
@@ -746,9 +883,36 @@ export class GameOrchestrator {
       primaryHeavySlot: previousVehicle.primaryHeavySlot,
       missileCharges: previousVehicle.missileCharges,
       explosiveWeaponLevel: previousVehicle.explosiveWeaponLevel,
-      upgradeStacks: previousVehicle.upgradeStacks,
-      tacticalModifiers: previousVehicle.tacticalModifiers,
+      upgradeStacks: { ...previousVehicle.upgradeStacks },
+      tacticalModifiers: { ...previousVehicle.tacticalModifiers },
     };
+  }
+
+  /**
+   * 将当前 Roguelite 房间进度写入断点存档（每次切入新房自动执行）。
+   * @returns {void}
+   */
+  saveCurrentRunCheckpoint() {
+    if (this.gameMode !== 'roguelite' || !this.runState) {
+      return;
+    }
+    this.runCheckpointStorage.saveCheckpoint({
+      vehicleId: this.selectedVehicleId,
+      runState: this.runState,
+      carryOverVehicle: this.captureVehicleCarryOver(this.missionState.vehicle),
+    });
+  }
+
+  /**
+   * 驶入北侧战区闸门后无缝切入下一房间，保留战车耐久、装甲板、导弹发数与全部强化构筑。
+   * @param {Record<string, any>} chosenRoute - 玩家选择的闸门路线配置。
+   * @returns {void}
+   */
+  transitionToNextRogueliteRoom(chosenRoute) {
+    if (!this.runState) {
+      return;
+    }
+    const carryOver = this.captureVehicleCarryOver(this.missionState.vehicle);
 
     this.runDirector.advanceToChosenRoute(this.runState, chosenRoute);
     const nextRoomDefinition = this.runDirector.buildCurrentRoomLevelDefinition(this.runState);
@@ -762,6 +926,7 @@ export class GameOrchestrator {
     });
     this.missionState.phase = 'playing';
     this.syncVehicleLoadState();
+    this.saveCurrentRunCheckpoint();
 
     this.logger.info('roguelite_room_entered', {
       roomNumber: this.runState.currentRoomNumber,
@@ -775,7 +940,7 @@ export class GameOrchestrator {
   }
 
   /**
-   * 结束当前战局并记录结构化日志（Roguelite 模式同步结算合金与自适应核心燃料回基地）。
+   * 结束当前战局并记录结构化日志（Roguelite 模式同步结算合金与自适应核心燃料回基地，并清理断点）。
    * @param {'victory' | 'defeat'} outcome - 胜负结果。
    * @returns {void}
    */
@@ -785,9 +950,11 @@ export class GameOrchestrator {
     }
     this.missionState.phase = outcome;
     if (this.gameMode === 'roguelite' && this.runState) {
+      this.runCheckpointStorage.clearCheckpoint();
       if (outcome === 'victory') {
-        this.runState.runAlloyEarned += 95;
-        this.runState.runFuelEarned += 8;
+        const alloyScale = this.missionState.levelDefinition.alloyRewardScale ?? 1.0;
+        this.runState.runAlloyEarned += Math.round(95 * alloyScale);
+        this.runState.runFuelEarned += 8 + this.runState.chapterIndex * 3;
       }
       this.lastRunSettlement = this.baseGarageSystem.commitRunRewards({
         alloyEarned: this.runState.runAlloyEarned,

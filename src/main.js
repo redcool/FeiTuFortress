@@ -65,6 +65,20 @@ function bootstrapApplication() {
       orchestrator.selectVehicle(vehicleId);
       sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
     },
+    onPurchaseVehicle: vehicleId => {
+      audioSynthesizer.unlockAudio();
+      orchestrator.purchaseVehicle(vehicleId);
+      sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
+    },
+    onRentVehicle: vehicleId => {
+      audioSynthesizer.unlockAudio();
+      orchestrator.rentAndSelectVehicle(vehicleId);
+      sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
+    },
+    onResumeCheckpoint: () => {
+      audioSynthesizer.unlockAudio();
+      orchestrator.resumeRunFromCheckpoint();
+    },
     onSelectLevel: levelIndex => {
       audioSynthesizer.unlockAudio();
       orchestrator.selectLevel(levelIndex);
@@ -115,7 +129,7 @@ function bootstrapApplication() {
     onRestartMission: () => {
       audioSynthesizer.unlockAudio();
       const targetPhase =
-        orchestrator.missionState.phase === 'victory'
+        orchestrator.missionState.phase === 'victory' && !orchestrator.getGarageSnapshot().hasNextChapter
           ? 'playing'
           : 'ready';
       orchestrator.resetMission(targetPhase);
@@ -124,11 +138,15 @@ function bootstrapApplication() {
     onAdvanceNextLevel: () => {
       audioSynthesizer.unlockAudio();
       if (orchestrator.gameMode === 'roguelite') {
-        orchestrator.resetMission('ready');
+        const continued = orchestrator.continueToNextRogueliteChapter();
+        if (!continued) {
+          orchestrator.resetMission('ready');
+          sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
+        }
       } else {
         orchestrator.advanceToNextLevel();
+        sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
       }
-      sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
     },
     onToggleMute: () => {
       audioSynthesizer.unlockAudio();

@@ -314,7 +314,7 @@ test('战场 3D 粒子与曳光特效系统：各类战斗与营救事件均能�
 });
 
 test('战局内三选一战术强化：交付 3 名幸存者触发空投，联装机枪实现双发齐射，复合装甲提升上限', () => {
-  assert.equal(UPGRADE_CATALOG.length, 8, 'upgrades.csv 应编译出 8 张战术强化卡');
+  assert.equal(UPGRADE_CATALOG.length, 24, 'upgrades.csv 应编译出 24 张战术强化卡（20 常规 + 4 双系传奇）');
   const orchestrator = new GameOrchestrator({ silentLogs: true });
   orchestrator.startMission();
 
@@ -563,4 +563,99 @@ test('v0.1.0.0 大炮/近战互斥槽与生存优先追踪导弹：近战电锯�
   );
   assert.equal(homingMissiles.length, 3, '单次导弹齐射应射出 3 发追踪导弹');
   assert.equal(homingMissiles[0].targetEnemyId, bossOrTurret.id, '追踪导弹应严格锁定最高危敌军');
+});
+
+test('v0.1.1.0 四大派系双系联动：《弹雨榴弹协同》解锁并在第 6 枪自动附带微型榴弹', () => {
+  const orchestrator = new GameOrchestrator({
+    silentLogs: true,
+    gameMode: 'roguelite',
+    ignoreStorage: true,
+  });
+  orchestrator.startMission();
+
+  // 叠加 2 层火控 + 2 层爆破，触发火控×爆破双系传奇卡解锁
+  orchestrator.tacticalUpgradeSystem.applyUpgradeChoice(orchestrator.missionState, 'twin_machine_gun', 0);
+  orchestrator.tacticalUpgradeSystem.applyUpgradeChoice(orchestrator.missionState, 'vulcan_overclock', 0);
+  orchestrator.tacticalUpgradeSystem.applyUpgradeChoice(orchestrator.missionState, 'rapid_explosive_loader', 0);
+  orchestrator.tacticalUpgradeSystem.applyUpgradeChoice(orchestrator.missionState, 'high_explosive_warhead', 0);
+
+  const rolled = orchestrator.tacticalUpgradeSystem.rollUpgradeChoices(orchestrator.missionState, {
+    preferredFaction: 'fire_control',
+    rarityTier: 1,
+  });
+  assert.equal(rolled[0].id, 'duo_bullet_grenade', '凑齐火控与爆破各 2 层后应优先刷出双系联动《弹雨榴弹协同》');
+  assert.equal(rolled[0].isDuo, true);
+
+  orchestrator.tacticalUpgradeSystem.applyUpgradeChoice(orchestrator.missionState, 'duo_bullet_grenade', 2);
+  const vehicle = orchestrator.missionState.vehicle;
+  const target = orchestrator.missionState.enemies[0];
+  target.hitPoints = 500;
+  target.positionX = vehicle.positionX;
+  target.positionZ = vehicle.positionZ - 12;
+
+  orchestrator.missionState.projectiles.length = 0;
+  vehicle.machineGunShotsFiredCount = 5;
+  vehicle.machineGunCooldownRemainingSeconds = 0;
+  vehicle.explosiveCooldownRemainingSeconds = 9.0;
+
+  orchestrator.stepSimulation(createDriveInput(), 0.02);
+  const bonusGrenades = orchestrator.missionState.projectiles.filter(
+    projectile => projectile.faction === 'player' && projectile.kind === 'explosive',
+  );
+  assert.equal(bonusGrenades.length, 1, '《弹雨榴弹协同》第 6 次机枪齐射应自动附带 1 枚微型破甲榴弹');
+});
+
+test('v0.1.1.0 四大章节递进、断点续打与第 3 款战车租用/成就解锁', () => {
+  const orchestrator = new GameOrchestrator({
+    silentLogs: true,
+    gameMode: 'roguelite',
+    ignoreStorage: true,
+  });
+  orchestrator.startMission();
+
+  // 清房 → 选地面底座 → 进闸门切入第 2 房，验证自动写入断点并可恢复
+  for (const enemy of orchestrator.missionState.enemies) {
+    enemy.destroyed = true;
+  }
+  orchestrator.stepSimulation(createDriveInput(), 0.02);
+  const pedestal = orchestrator.missionState.groundPedestals[0];
+  orchestrator.missionState.vehicle.positionX = pedestal.positionX;
+  orchestrator.missionState.vehicle.positionZ = pedestal.positionZ;
+  for (let stepIndex = 0; stepIndex < 65; stepIndex += 1) {
+    orchestrator.stepSimulation(createDriveInput(), 0.02);
+  }
+  const gate = orchestrator.missionState.routeGates[0];
+  orchestrator.missionState.vehicle.positionX = gate.positionX;
+  orchestrator.missionState.vehicle.positionZ = gate.positionZ;
+  orchestrator.stepSimulation(createDriveInput(), 0.02);
+
+  const checkpoint = orchestrator.getGarageSnapshot().checkpointSummary;
+  assert.ok(checkpoint && checkpoint.roomNumber === 2, '进入第 2 房后应自动写入断点存档');
+  const resumed = orchestrator.resumeRunFromCheckpoint();
+  assert.equal(resumed, true);
+  assert.equal(orchestrator.runState.currentRoomNumber, 2);
+
+  // 验证进入第二章（白河断桥）
+  const enteredChapterTwo = orchestrator.continueToNextRogueliteChapter();
+  assert.equal(enteredChapterTwo, true);
+  assert.equal(orchestrator.runState.chapterIndex, 1);
+  assert.equal(orchestrator.runState.chapterNameZh, '第二章：白河断桥');
+  assert.equal(orchestrator.missionState.levelDefinition.chapterBossNameZh, '白河重装渡河堡垒 BHL-MK2');
+
+  // 验证第 3 款新车：租用扣 35% 合金税 + 累计救人达 12 人自动成就解锁
+  orchestrator.rentAndSelectVehicle('agency_blitz_interceptor');
+  assert.equal(orchestrator.baseGarageSystem.isVehicleOwned('agency_blitz_interceptor'), false);
+  const settlement = orchestrator.baseGarageSystem.commitRunRewards({
+    alloyEarned: 100,
+    fuelEarned: 4,
+    rescuedCount: 12,
+    chapterCleared: false,
+  });
+  assert.equal(settlement.rentalTaxAlloy, 35, '租用高阶战车结算应扣除 35% 合金税');
+  assert.equal(settlement.netAlloy, 65);
+  assert.ok(
+    settlement.newlyUnlockedVehicles.includes('719-烈风冲撞突击车'),
+    '累计营救达 12 人应通过成就自动永久解锁第 3 款突击车',
+  );
+  assert.equal(orchestrator.baseGarageSystem.isVehicleOwned('agency_blitz_interceptor'), true);
 });

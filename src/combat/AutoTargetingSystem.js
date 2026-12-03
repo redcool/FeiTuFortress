@@ -15,9 +15,11 @@ export class AutoTargetingSystem {
     const vehicle = missionState.vehicle;
     const explosiveProfile = this.getExplosiveProfile(vehicle.explosiveWeaponLevel);
 
+    const effectiveMachineGunRange =
+      WEAPON_RULES.machineGunRange * (vehicle.tacticalModifiers?.machineGunRangeMultiplier ?? 1.0);
     const machineGunTarget = this.selectBestTarget(
       missionState,
-      WEAPON_RULES.machineGunRange,
+      effectiveMachineGunRange,
       AUTO_TARGETING_RULES.machineGunPriorityBonus,
     );
     const explosiveTarget =

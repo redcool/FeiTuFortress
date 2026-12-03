@@ -116,7 +116,11 @@ export class VehicleController {
     if (vehicle.invulnerableRemainingSeconds > 0 || vehicle.hitPoints <= 0) {
       return { applied: false, destroyed: false, absorbedByArmor: 0, emergencyRevived: false };
     }
-    let remainingDamage = Math.max(0, damageAmount);
+    const damageReduction = Math.min(
+      0.55,
+      Math.max(0, vehicle.tacticalModifiers?.incomingDamageReduction ?? 0),
+    );
+    let remainingDamage = Math.max(1, Math.round(Math.max(0, damageAmount) * (1 - damageReduction)));
     let absorbedByArmor = 0;
 
     if ((vehicle.armorPlates ?? 0) > 0) {

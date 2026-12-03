@@ -49,7 +49,11 @@ export class GameStateFactory {
       prisonCamps: this.createPrisonCampStates(levelDefinition.prisonCamps),
       extractionPads: this.createExtractionPadStates(levelDefinition.extractionPads),
       survivors: [],
-      enemies: this.createEnemyStates(levelDefinition.enemies),
+      enemies: this.createEnemyStates(
+        levelDefinition.enemies,
+        levelDefinition.enemyHealthScale ?? 1.0,
+        levelDefinition.chapterBossNameZh ?? null,
+      ),
       projectiles: [],
       explosions: [],
       events: [],
@@ -89,17 +93,28 @@ export class GameStateFactory {
 
     const baseModifiers = {
       machineGunProjectileCount: 1,
+      machineGunCooldownMultiplier: 1.0,
       machineGunDamageMultiplier: 1.0 + (bonuses?.machineGunDamageBonus ?? 0),
+      machineGunRangeMultiplier: 1.0,
+      bossMachineGunBonus: 0,
       explosiveCooldownMultiplier: Math.max(0.45, 1.0 - (bonuses?.heavyCooldownReduction ?? 0)),
       explosiveDamageMultiplier: 1.0 + (bonuses?.explosiveDamageBonus ?? 0),
       explosiveRadiusMultiplier: 1.0,
+      bonusClusterFragments: 0,
       rescueDetectScale: 1.0 + (bonuses?.rescueEfficiencyBonus ?? 0),
       survivorSpeedScale: 1.0 + (bonuses?.rescueEfficiencyBonus ?? 0) * 0.65,
       bonusKillCooldownRefundSeconds: 0,
       meleeRamDamageMultiplier: 1.0 + (bonuses?.meleeRamBonus ?? 0),
       speedBonusMultiplier: 1.0,
+      incomingDamageReduction: 0,
+      passengerDamageBonusPerSurvivor: 0,
+      roomClearArmorRepair: 0,
+      missileDamageMultiplier: 1.0,
       coreOverchargeDamageBonus: bonuses?.coreOverchargeDamageBonus ?? 0,
       turboDurationSeconds: 2.0 + (bonuses?.turboDurationBonus ?? 0),
+      duoBulletGrenadeActive: false,
+      duoMobileBastionActive: false,
+      duoRedCloakAegisActive: false,
     };
 
     return {
@@ -130,6 +145,8 @@ export class GameStateFactory {
       overloaded: Boolean(garageSnapshot?.loadPreview?.overloaded),
       invulnerableRemainingSeconds: 0,
       machineGunCooldownRemainingSeconds: 0,
+      machineGunShotsFiredCount: 0,
+      bastionPulseCooldownSeconds: 0,
       explosiveCooldownRemainingSeconds: 0,
       explosiveWeaponLevel: carryOverVehicle?.explosiveWeaponLevel ?? 1,
       stationarySeconds: 0,
@@ -213,17 +230,24 @@ export class GameStateFactory {
   }
 
   /**
-   * 根据关卡敌军部署表实例化所有天启机械单位。
+   * 根据关卡敌军部署表实例化所有天启机械单位（支持多章节血量递增与专属 BOSS 名称）。
    * @param {Array<{ enemyTypeId: string, positionX: number, positionZ: number }>} enemySpawns - 敌军部署表。
+   * @param {number} [healthScale] - 章节/房间深度血量倍率。
+   * @param {string | null} [chapterBossNameZh] - 本章专属关底 BOSS 中文名。
    * @returns {Array<Record<string, unknown>>} 敌军运行时列表。
    */
-  createEnemyStates(enemySpawns) {
+  createEnemyStates(enemySpawns, healthScale = 1.0, chapterBossNameZh = null) {
     return enemySpawns.map((spawnEntry, index) => {
       const definition = findEnemyDefinitionById(spawnEntry.enemyTypeId);
+      const scaledMaxHp = Math.max(10, Math.round(definition.maximumHitPoints * healthScale));
+      const resolvedName =
+        definition.behavior === 'fortress_boss' && chapterBossNameZh
+          ? chapterBossNameZh
+          : definition.nameZh;
       return {
         id: `enemy_${index + 1}`,
         enemyTypeId: spawnEntry.enemyTypeId,
-        nameZh: definition.nameZh,
+        nameZh: resolvedName,
         behavior: definition.behavior,
         definition,
         originPositionX: spawnEntry.positionX,
@@ -231,8 +255,8 @@ export class GameStateFactory {
         positionX: spawnEntry.positionX,
         positionZ: spawnEntry.positionZ,
         headingRadians: Math.PI,
-        hitPoints: definition.maximumHitPoints,
-        maximumHitPoints: definition.maximumHitPoints,
+        hitPoints: scaledMaxHp,
+        maximumHitPoints: scaledMaxHp,
         collisionRadius: definition.collisionRadius,
         attackCooldownRemainingSeconds: 0.6 + (index % 3) * 0.25,
         summonCooldownRemainingSeconds: definition.summonCooldownSeconds ?? 0,

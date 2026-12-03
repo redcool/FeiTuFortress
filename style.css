@@ -259,7 +259,7 @@ body {
 .minimap-shell {
   position: fixed;
   right: calc(16px + var(--safe-right));
-  bottom: calc(52px + var(--safe-bottom));
+  top: calc(96px + var(--safe-top));
   z-index: 4;
   padding: 6px;
   border: 1px solid rgba(143, 211, 255, 0.32);

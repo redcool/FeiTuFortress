@@ -4,34 +4,58 @@
  *       难度递增与北侧 3 道不重复路线闸门生成（含低血量补甲保底规则）。
  */
 import { ROGUELITE_RULES } from '../generated/GameTuning.js';
-import { findChapterByIndex, findRoomTemplateById } from '../generated/RoomTemplateCatalog.js';
+import {
+  ROGUELITE_CHAPTERS,
+  findChapterByIndex,
+  findRoomTemplateById,
+} from '../generated/RoomTemplateCatalog.js';
 
 const ROUTE_PRESETS = Object.freeze([
   {
     routeId: 'fire_corridor',
     templateId: 'standard_corridor',
     titleZh: '火控封锁道',
-    badgeZh: '火力强化',
+    badgeZh: '火控派强化',
     rewardFaction: 'fire_control',
     accentColor: '#f2a43b',
     alloyBonus: 18,
     rarityShift: 0,
   },
   {
+    routeId: 'bridge_fire',
+    templateId: 'bridge_chokepoint',
+    titleZh: '桥墩交叉道',
+    badgeZh: '火控·高合金',
+    rewardFaction: 'fire_control',
+    accentColor: '#56c2ff',
+    alloyBonus: 26,
+    rarityShift: 0,
+  },
+  {
     routeId: 'demolition_oil',
     templateId: 'oil_drum_gauntlet',
     titleZh: '油库爆破阵',
-    badgeZh: '爆破强化',
+    badgeZh: '爆破派强化',
     rewardFaction: 'demolition',
     accentColor: '#e85d3f',
     alloyBonus: 22,
     rarityShift: 0,
   },
   {
+    routeId: 'crossfire_plaza',
+    templateId: 'crossfire_plaza',
+    titleZh: '交叉火力场',
+    badgeZh: '铁甲冲锋派',
+    rewardFaction: 'iron_ram',
+    accentColor: '#f59e0b',
+    alloyBonus: 28,
+    rarityShift: 0,
+  },
+  {
     routeId: 'rescue_compound',
     templateId: 'rescue_compound',
     titleZh: '719 救援营区',
-    badgeZh: '救人补甲',
+    badgeZh: '支援派·补甲',
     rewardFaction: 'rescue_support',
     accentColor: '#43d69c',
     alloyBonus: 20,
@@ -41,10 +65,10 @@ const ROUTE_PRESETS = Object.freeze([
     routeId: 'elite_bunker',
     templateId: 'elite_bunker',
     titleZh: '精英赏金防线',
-    badgeZh: '高合金·紫卡',
+    badgeZh: '高合金·精良+',
     rewardFaction: 'iron_ram',
     accentColor: '#b96cff',
-    alloyBonus: 42,
+    alloyBonus: 44,
     rarityShift: 1,
   },
 ]);
@@ -91,6 +115,8 @@ export class RunDirector {
     const template = findRoomTemplateById(runState.currentRouteMeta.templateId);
     const roomNumber = runState.currentRoomNumber;
     const totalRooms = runState.totalRooms;
+    const chapterHealthScale = chapter.enemyHealthScale ?? 1.0;
+    const roomDepthScale = 1 + (roomNumber - 1) * 0.05;
     // 将模板对称本地坐标 z ∈ [-length/2, +length/2] 平移到引擎统一世界坐标 z ∈ [-length, 0]
     const shiftToWorldZ = localZ => Number((localZ - template.length * 0.5).toFixed(2));
 
@@ -98,13 +124,18 @@ export class RunDirector {
       id: `${chapter.id}_room_${roomNumber}_${template.id}`,
       nameZh: `${chapter.nameZh} · 房间 ${roomNumber}/${totalRooms}（${template.titleZh}）`,
       subtitleZh: `${runState.currentRouteMeta.badgeZh} · 生存优先`,
-      briefingZh: `${chapter.subtitleZh}（共 ${totalRooms} 房：前哨启程 → 5 推进 → 战前整备 → 关底 BOSS）`,
+      briefingZh: `${chapter.subtitleZh}（共 ${ROGUELITE_CHAPTERS.length} 章 × ${totalRooms} 房：前哨启程 → 5 推进 → 战前整备 → 关底 BOSS）`,
       width: template.width,
       length: template.length,
       roadWidth: template.roadWidth,
       roomRole: template.role,
       roomNumber,
       totalRooms,
+      chapterIndex: chapter.chapterIndex,
+      chapterCount: ROGUELITE_CHAPTERS.length,
+      enemyHealthScale: Number((chapterHealthScale * roomDepthScale).toFixed(2)),
+      alloyRewardScale: chapter.alloyRewardScale ?? 1.0,
+      chapterBossNameZh: chapter.bossNameZh,
       theme: chapter.theme,
       spawnPoint: {
         positionX: template.playerSpawn.x,
@@ -236,5 +267,44 @@ export class RunDirector {
     runState.currentRouteMeta = { ...chosenRoute };
     runState.roomHistory.push(chosenRoute.templateId);
     return runState;
+  }
+
+  /**
+   * 击败当前章关底 BOSS 后，检查是否仍有下一大章并切换至下一章第 1 房（保留全部强化构筑）。
+   * @param {Record<string, any>} runState - 当前肉鸽行程状态。
+   * @returns {boolean} 是否成功进入下一大章（已通关全部 4 章则返回 false）。
+   */
+  advanceToNextChapter(runState) {
+    const nextIndex = runState.chapterIndex + 1;
+    if (nextIndex >= ROGUELITE_CHAPTERS.length) {
+      return false;
+    }
+    const nextChapter = findChapterByIndex(nextIndex);
+    runState.chapterIndex = nextChapter.chapterIndex;
+    runState.chapterId = nextChapter.id;
+    runState.chapterNameZh = nextChapter.nameZh;
+    runState.totalRooms = nextChapter.roomsPerChapter ?? ROGUELITE_RULES.roomsPerChapter;
+    runState.currentRoomNumber = 1;
+    runState.currentRouteMeta = {
+      routeId: 'outpost_start',
+      templateId: 'outpost_symmetry',
+      titleZh: '前哨启程阵地',
+      badgeZh: `第 ${nextIndex + 1} 章启程`,
+      rewardFaction: null,
+      accentColor: nextChapter.theme.accentColor,
+      alloyBonus: 20,
+      rarityShift: 1,
+    };
+    runState.roomHistory.push(`chapter_${nextIndex + 1}_outpost_symmetry`);
+    return true;
+  }
+
+  /**
+   * 返回当前章节之后是否还有下一大章。
+   * @param {Record<string, any> | null} runState - 当前行程状态。
+   * @returns {boolean}
+   */
+  hasNextChapter(runState) {
+    return Boolean(runState && runState.chapterIndex + 1 < ROGUELITE_CHAPTERS.length);
   }
 }

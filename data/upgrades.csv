@@ -1,11 +1,27 @@
-﻿id,nameZh,shortBadgeZh,tagZh,faction,descriptionZh,effectKey,effectValue,maxStacks
-string,string,string,string,string,string,string,float32,int32
-#强化编号,中文名称,地面醒目短标,分类标签,兵工派系,效果描述,作用字段,单层数值,最大叠加层数
-twin_machine_gun,双联连发机枪,机枪弹道 +1,主武器火力,fire_control,车载机枪增加 1 条并行弹道，清扫猎犬与猎头效率翻倍。,machineGunProjectilesAdd,1,2
-rapid_explosive_loader,速装重炮弹匣,重炮冷却 -22%,冷却节奏,demolition,破甲重炮/冲撞基础冷却缩短 22%，更频繁压制炮台。,explosiveCooldownScale,0.78,3
-red_cloak_magnet,红披风信标增幅,救人范围 +55%,营救效率,rescue_support,幸存者响应范围扩大 55%，奔跑与登车速度大幅提升。,rescueMagnetBonus,0.55,2
-composite_armor_plate,719 外挂装甲片,装甲板 +45,生存护甲,iron_ram,外挂装甲板上限 +35，并立即装填 45 点装甲板与 15 点耐久。,armorMaxAndHeal,35,3
-kill_cooldown_overdrive,击杀回转过载,击杀减冷 0.25s,冷却节奏,demolition,每击毁一名天启敌军额外返还 0.25 秒重炮冷却。,killCooldownRefundAdd,0.25,3
-high_explosive_warhead,高能破甲弹头,重炮伤 +25%,重炮攻坚,demolition,重炮与近战基础伤害提升 25%，爆炸波及半径扩大 15%。,explosivePowerBonus,0.25,3
-missile_salvo_resupply,应急导弹补给箱,导弹 +2 发,生存保命,rescue_support,立即补充 2 次生存优先追踪导弹齐射，危急时刻逆转战局。,missileChargesAdd,2,4
-ram_turbine_boost,超载冲撞涡轮,车速 +14% 撞伤+,车辆动力,iron_ram,车辆最高航速提升 14%，近战冲撞与撞击伤害额外 +30%。,speedAndRamBonus,0.14,3
+﻿id,nameZh,shortBadgeZh,tagZh,faction,isDuo,duoPairFaction,descriptionZh,effectKey,effectValue,maxStacks
+string,string,string,string,string,boolean,string,string,string,float32,int32
+#强化编号,中文名称,地面醒目短标,分类标签,兵工派系,是否双系联动,联动第二派系,效果描述,作用字段,单层数值,最大叠加层数
+twin_machine_gun,双联连发机枪,机枪弹道 +1,火控派,fire_control,false,,车载机枪增加 1 条并行弹道，清扫猎犬与猎头效率翻倍。,machineGunProjectilesAdd,1,2
+vulcan_overclock,火神速射超频,机枪射速 +18%,火控派,fire_control,false,,车载机枪射击冷却缩短 16%，火力网持续压制。,machineGunFireRateScale,0.84,3
+tungsten_ap_rounds,钨芯穿甲弹链,机枪伤 +22%,火控派,fire_control,false,,换装钨芯穿甲弹，自动机枪单发伤害提升 22%。,machineGunDamageBonus,0.22,3
+ricochet_tracers,长距曳光弹道,机枪射程 +22%,火控派,fire_control,false,,加长膛线提升机枪有效射程 22% 并附带 12% 伤害加成。,machineGunRangeBonus,0.22,2
+focus_fire_calibration,要害聚焦火控,对重甲伤 +25%,火控派,fire_control,false,,火控雷达锁定装甲薄弱点，对炮台与 BOSS 机枪伤害 +25%。,bossMachineGunBonus,0.25,3
+rapid_explosive_loader,速装重炮弹匣,重炮冷却 -22%,爆破派,demolition,false,,破甲重炮与近战冲撞基础冷却缩短 22%，压制节奏更快。,explosiveCooldownScale,0.78,3
+kill_cooldown_overdrive,击杀回转过载,击杀减冷 0.25s,爆破派,demolition,false,,每击毁一名天启敌军额外返还 0.25 秒重炮冷却。,killCooldownRefundAdd,0.25,3
+high_explosive_warhead,高能破甲弹头,重炮伤 +25%,爆破派,demolition,false,,重炮与近战基础伤害提升 25%，爆炸波及半径扩大 15%。,explosivePowerBonus,0.25,3
+shrapnel_cluster_pack,子母破片弹舱,爆炸破片 +1,爆破派,demolition,false,,重炮与导弹落地爆炸时额外迸射二次破片弹头。,clusterBonusFragments,1,2
+incendiary_blast_charge,高热过载装药,过载伤 +30%,爆破派,demolition,false,,停驻蓄力触发过载重炮时额外提升 30% 爆发伤害。,overchargePowerBonus,0.30,3
+composite_armor_plate,719 外挂装甲片,装甲板 +45,铁甲派,iron_ram,false,,外挂装甲板上限 +35，并立即装填 45 点装甲板与 15 点耐久。,armorMaxAndHeal,35,3
+ram_turbine_boost,超载冲撞涡轮,车速 +14% 撞伤+,铁甲派,iron_ram,false,,车辆最高航速提升 14%，近战冲撞与撞击伤害额外 +30%。,speedAndRamBonus,0.14,3
+spiked_siege_prow,破城尖刺撞角,近战撞伤 +45%,铁甲派,iron_ram,false,,强化车头破障机构，近战电锯撞矛伤害大幅提升 45%。,meleeRamDamageAdd,0.45,3
+reactive_hull_plating,反应装甲涂层,受击减伤 12%,铁甲派,iron_ram,false,,全车受击伤害降低 12%（叠加可显著提升生存容错）。,damageReductionBonus,0.12,3
+juggernaut_fortress,重铸车体龙骨,耐久上限 +30,铁甲派,iron_ram,false,,车体最大耐久 +30，并立即紧急修复 40 点车体耐久。,hullMaxAndRepair,30,3
+red_cloak_magnet,红披风信标增幅,救人范围 +55%,支援派,rescue_support,false,,幸存者响应范围扩大 55%，奔跑与登车速度大幅提升。,rescueMagnetBonus,0.55,2
+missile_salvo_resupply,应急导弹补给箱,导弹 +2 发,支援派,rescue_support,false,,立即补充 2 次生存优先追踪导弹齐射，危急时刻逆转战局。,missileChargesAdd,2,4
+passenger_fire_assist,乘员协同射击,每载1人攻+12%,支援派,rescue_support,false,,车内每搭载 1 名幸存者提供 12% 额外全武器伤害加成。,passengerDamageAura,0.12,2
+chopper_field_repair,过房空投补甲,每房回甲 +20,支援派,rescue_support,false,,每肃清一个房间，719 支援频道自动空投修复 20 点外挂装甲板。,roomClearArmorRepair,20,3
+warhead_guidance_chip,追踪制导芯片,导弹伤 +35% +1发,支援派,rescue_support,false,,追踪导弹齐射伤害提升 35%，并立即补给 1 次齐射机会。,missilePowerBonus,0.35,3
+duo_bullet_grenade,双系·弹雨榴弹协同,传奇：6枪送榴弹,火控×爆破,fire_control,true,demolition,【双系联动】车载机枪每发射 6 次，自动免费附带 1 枚微型破甲榴弹！,duoBulletGrenade,1,1
+duo_laser_spotter,双系·高空激光校射,传奇：机枪暴击+,火控×支援,fire_control,true,rescue_support,【双系联动】719 无人机高空标定，机枪基础伤害 +45%、射速 +18%！,duoLaserSpotter,1,1
+duo_mobile_bastion,双系·移动炮垒,传奇：停驻震退波,爆破×铁甲,demolition,true,iron_ram,【双系联动】停驻蓄力时周期释放脉冲波震退并灼伤近身猎犬，重炮伤 +35%！,duoMobileBastion,1,1
+duo_red_cloak_aegis,双系·红披风护卫甲,传奇：救人涨甲+弹,铁甲×支援,iron_ram,true,rescue_support,【双系联动】每撤离 1 名幸存者永久 +15 装甲板上限、恢复 25 装甲板并补 1 发导弹！,duoRedCloakAegis,1,1

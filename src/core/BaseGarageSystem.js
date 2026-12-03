@@ -11,6 +11,7 @@ import {
   findEnergyCoreById,
 } from '../generated/EnergyCoreCatalog.js';
 import { ROGUELITE_RULES } from '../generated/GameTuning.js';
+import { VEHICLE_CATALOG, findVehicleById } from '../generated/VehicleCatalog.js';
 
 const GARAGE_STORAGE_KEY = 'feitu_fortress_garage_v1';
 
@@ -340,6 +341,7 @@ export class BaseGarageSystem {
     if (runRewards.chapterCleared) {
       this.profile.chaptersCleared += 1;
     }
+    const newlyUnlockedVehicles = this.evaluateRescueAchievementUnlocks();
     this.saveProfile();
 
     return {
@@ -347,7 +349,96 @@ export class BaseGarageSystem {
       rentalTaxAlloy,
       fuelNameZh: equippedCore.fuelNameZh,
       fuelEarned,
+      newlyUnlockedVehicles,
     };
+  }
+
+  /**
+   * 检查累计营救幸存者成就是否解锁新战车底盘。
+   * @returns {string[]} 本次新解锁的载具中文名称列表。
+   */
+  evaluateRescueAchievementUnlocks() {
+    /** @type {string[]} */
+    const unlockedNames = [];
+    for (const vehicle of VEHICLE_CATALOG) {
+      if (
+        vehicle.unlockMode === 'unlockable' &&
+        vehicle.rescueAchievementTarget > 0 &&
+        this.profile.totalRescuedSurvivors >= vehicle.rescueAchievementTarget &&
+        !this.profile.ownedVehicleIds.includes(vehicle.id)
+      ) {
+        this.profile.ownedVehicleIds.push(vehicle.id);
+        if (this.profile.rentedVehicleId === vehicle.id) {
+          this.profile.rentedVehicleId = null;
+        }
+        unlockedNames.push(vehicle.nameZh);
+      }
+    }
+    return unlockedNames;
+  }
+
+  /**
+   * 判断指定载具是否已永久拥有。
+   * @param {string} vehicleId - 载具编号。
+   * @returns {boolean}
+   */
+  isVehicleOwned(vehicleId) {
+    return this.profile.ownedVehicleIds.includes(vehicleId);
+  }
+
+  /**
+   * 消耗合金永久购买未解锁的 719 战车底盘。
+   * @param {string} vehicleId - 目标载具编号。
+   * @returns {{ purchased: boolean, reason: string }}
+   */
+  purchaseVehicle(vehicleId) {
+    const vehicle = findVehicleById(vehicleId);
+    if (!vehicle || vehicle.id !== vehicleId) {
+      return { purchased: false, reason: '未知载具底盘' };
+    }
+    if (this.isVehicleOwned(vehicleId)) {
+      return { purchased: false, reason: '该战车已在车库中' };
+    }
+    const cost = vehicle.purchaseAlloyCost ?? 0;
+    if (this.profile.alloy < cost) {
+      return { purchased: false, reason: `合金不足（需 ${cost} 合金）` };
+    }
+    this.profile.alloy -= cost;
+    this.profile.ownedVehicleIds.push(vehicleId);
+    if (this.profile.rentedVehicleId === vehicleId) {
+      this.profile.rentedVehicleId = null;
+    }
+    this.saveProfile();
+    return { purchased: true, reason: `已永久购入【${vehicle.nameZh}】` };
+  }
+
+  /**
+   * 零门槛租用未拥有的高阶战车（单局结算按税率扣除 35% 合金税）。
+   * @param {string} vehicleId - 目标载具编号。
+   * @returns {{ rented: boolean, vehicleId: string }}
+   */
+  rentVehicleForNextRun(vehicleId) {
+    if (this.isVehicleOwned(vehicleId)) {
+      this.profile.rentedVehicleId = null;
+      this.saveProfile();
+      return { rented: false, vehicleId };
+    }
+    this.profile.rentedVehicleId = vehicleId;
+    this.saveProfile();
+    return { rented: true, vehicleId };
+  }
+
+  /**
+   * 获取全部载具的拥有、租用与成就解锁进度列表，供基地 UI 展示。
+   * @returns {Array<Record<string, any>>}
+   */
+  listVehiclesForDisplay() {
+    return VEHICLE_CATALOG.map(vehicle => ({
+      ...vehicle,
+      owned: this.isVehicleOwned(vehicle.id),
+      rented: this.profile.rentedVehicleId === vehicle.id,
+      rescueProgress: this.profile.totalRescuedSurvivors,
+    }));
   }
 
   /**
