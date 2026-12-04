@@ -659,3 +659,59 @@ test('v0.1.1.0 四大章节递进、断点续打与第 3 款战车租用/成就�
   );
   assert.equal(orchestrator.baseGarageSystem.isVehicleOwned('agency_blitz_interceptor'), true);
 });
+
+test('v0.1.1.1 关底 BOSS 硬度与二阶段校验：成型战车全力输出下 BOSS 至少撑住 10 秒以上', () => {
+  const orchestrator = new GameOrchestrator({
+    silentLogs: true,
+    gameMode: 'roguelite',
+    ignoreStorage: true,
+  });
+  // 直接切入第 1 章第 8 房关底 BOSS 战，给玩家配上典型的中后期强力构筑（双联机枪 + 钨芯弹 + 高能破甲 + 2 级重炮）
+  orchestrator.runState.currentRoomNumber = 7;
+  orchestrator.transitionToNextRogueliteRoom({
+    routeId: 'boss_symmetry',
+    templateId: 'boss_symmetry',
+    titleZh: '天启要塞核心',
+    badgeZh: '关底 BOSS 决战',
+    rewardFaction: null,
+    accentColor: '#ff4f4f',
+    alloyBonus: 90,
+    rarityShift: 2,
+  });
+
+  const vehicle = orchestrator.missionState.vehicle;
+  vehicle.explosiveWeaponLevel = 2;
+  orchestrator.tacticalUpgradeSystem.applyUpgradeChoice(orchestrator.missionState, 'twin_machine_gun', 1);
+  orchestrator.tacticalUpgradeSystem.applyUpgradeChoice(orchestrator.missionState, 'tungsten_ap_rounds', 1);
+  orchestrator.tacticalUpgradeSystem.applyUpgradeChoice(orchestrator.missionState, 'high_explosive_warhead', 1);
+  orchestrator.tacticalUpgradeSystem.applyUpgradeChoice(orchestrator.missionState, 'rapid_explosive_loader', 1);
+
+  const bossEntity = orchestrator.missionState.enemies.find(
+    enemy => enemy.behavior === 'fortress_boss',
+  );
+  assert.ok(bossEntity && bossEntity.maximumHitPoints >= 2500, '第 8 房 BOSS 应具备足够高血量基线');
+
+  // 停在最佳火力射程内持续集火 10 秒，期间再打 2 轮追踪导弹齐射（玩家设为无敌以纯测 BOSS 承伤时长）
+  vehicle.positionX = bossEntity.positionX;
+  vehicle.positionZ = bossEntity.positionZ + 14;
+  let elapsedSeconds = 0;
+
+  for (let stepIndex = 0; stepIndex < 500; stepIndex += 1) {
+    vehicle.invulnerableRemainingSeconds = 1.0;
+    if (stepIndex === 50 || stepIndex === 220) {
+      orchestrator.triggerMissileSalvo();
+    }
+    orchestrator.stepSimulation(createDriveInput(), 0.02);
+    elapsedSeconds += 0.02;
+  }
+
+  assert.equal(
+    bossEntity.destroyed,
+    false,
+    `成型玩家全力输出含 2 轮导弹齐射满 ${elapsedSeconds.toFixed(1)} 秒后，BOSS 仍应存活（当前剩余血量 ${bossEntity.hitPoints}/${bossEntity.maximumHitPoints}）`,
+  );
+  assert.ok(
+    bossEntity.hitPoints < bossEntity.maximumHitPoints * 0.75,
+    '10 秒持续集火应对 BOSS 造成可观有效伤害，不能刮痧无感',
+  );
+});

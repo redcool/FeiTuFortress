@@ -293,7 +293,23 @@ export class EnemySystem {
     frameEvents,
   ) {
     const enraged = enemy.hitPoints / enemy.maximumHitPoints <= enemy.definition.enragedHealthRatio;
-    const speedMultiplier = enraged ? 1.35 : 1.0;
+    const speedMultiplier = enraged ? 1.38 : 1.0;
+
+    // 首次跌破 50% 血量触发二阶段狂暴转阶段：释放 10 向环形弹幕并立即增援两只钢牙猎犬。
+    if (enraged && !enemy.enragedTriggered) {
+      enemy.enragedTriggered = true;
+      frameEvents.push({
+        kind: 'boss_enraged',
+        bossNameZh: enemy.nameZh,
+        positionX: enemy.positionX,
+        positionZ: enemy.positionZ,
+      });
+      for (let ringIndex = 0; ringIndex < 10; ringIndex += 1) {
+        const angle = (ringIndex / 10) * Math.PI * 2;
+        this.spawnSingleEnemyProjectile(missionState, enemy, Math.cos(angle), Math.sin(angle));
+      }
+      this.summonSupportHound(missionState, enemy, frameEvents);
+    }
 
     const nextX =
       enemy.positionX +

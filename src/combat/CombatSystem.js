@@ -836,7 +836,17 @@ export class CombatSystem {
     if (enemy.destroyed) {
       return;
     }
-    enemy.hitPoints = Math.max(0, enemy.hitPoints - damage);
+    // 关底 BOSS 在两侧要塞副炮塔存活期间享有 35% 联动重甲减伤，鼓励先拆副炮塔或持续高强度集火。
+    let finalDamage = damage;
+    if (enemy.behavior === 'fortress_boss') {
+      const hasLiveFortressTurret = missionState.enemies.some(
+        other => !other.destroyed && other.enemyTypeId === 'fortress_side_turret',
+      );
+      if (hasLiveFortressTurret) {
+        finalDamage = Math.max(1, Math.round(damage * 0.65));
+      }
+    }
+    enemy.hitPoints = Math.max(0, enemy.hitPoints - finalDamage);
     enemy.hitFlashRemainingSeconds = 0.14;
     frameEvents.push({
       kind: 'enemy_hit',

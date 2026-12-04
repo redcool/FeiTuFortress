@@ -682,8 +682,17 @@ export class GameOrchestrator {
         this.transitionToNextRogueliteRoom(domainEvent.route);
         return;
       } else if (domainEvent.kind === 'boss_activated') {
-        this.setMissionBanner(`警告：${domainEvent.bossNameZh} 已激活！摧毁要塞核心！`, 3.0);
+        this.setMissionBanner(
+          `警告：${domainEvent.bossNameZh} 已激活！先摧毁两侧重炮塔削弱其护甲！`,
+          3.2,
+        );
         this.logger.info('boss_activated', { bossNameZh: domainEvent.bossNameZh });
+      } else if (domainEvent.kind === 'boss_enraged') {
+        this.setMissionBanner(
+          `高危警报：${domainEvent.bossNameZh} 进入二阶段狂暴齐射！注意走位躲避弹幕！`,
+          3.2,
+        );
+        this.logger.info('boss_enraged', { bossNameZh: domainEvent.bossNameZh });
       } else if (domainEvent.kind === 'player_hit_requested') {
         const result = this.vehicleController.applyDamageToVehicle(
           this.missionState,
