@@ -75,6 +75,20 @@ function bootstrapApplication() {
       orchestrator.rentAndSelectVehicle(vehicleId);
       sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
     },
+    onRepairWreckVehicle: vehicleId => {
+      audioSynthesizer.unlockAudio();
+      orchestrator.repairWreckedVehicle(vehicleId);
+      sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
+    },
+    onBreedBioVehicle: vehicleId => {
+      audioSynthesizer.unlockAudio();
+      orchestrator.breedBioVehicle(vehicleId);
+      sceneRenderer.rebuildSceneForMission(orchestrator.missionState);
+    },
+    onChangeAudioVolume: nextVolumes => {
+      audioSynthesizer.unlockAudio();
+      audioSynthesizer.setVolumeSettings(nextVolumes);
+    },
     onResumeCheckpoint: () => {
       audioSynthesizer.unlockAudio();
       orchestrator.resumeRunFromCheckpoint();
@@ -276,6 +290,7 @@ function bootstrapApplication() {
     orchestrator.startMission();
   }
 
+  headsUpDisplay.syncAudioSettingsUi(audioSynthesizer.getVolumeSettings());
   headsUpDisplay.renderHud(
     orchestrator.missionState,
     orchestrator.getBossSummary(),

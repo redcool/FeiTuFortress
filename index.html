@@ -108,11 +108,19 @@
       <p id="overlay-description" class="overlay-description"></p>
       <p id="result-summary" class="result-summary" hidden></p>
 
+      <div id="pause-audio-controls" class="pause-audio-controls" hidden>
+        <span class="selector-title">音频三总线设置（自动保存）</span>
+        <label class="volume-row"><span>主音量</span><input id="slider-volume-master" type="range" min="0" max="100" value="85" /><b id="label-volume-master">85%</b></label>
+        <label class="volume-row"><span>背景音乐</span><input id="slider-volume-music" type="range" min="0" max="100" value="45" /><b id="label-volume-music">45%</b></label>
+        <label class="volume-row"><span>战场音效</span><input id="slider-volume-effects" type="range" min="0" max="100" value="90" /><b id="label-volume-effects">90%</b></label>
+      </div>
+
       <div id="setup-selectors" class="setup-selectors">
         <div class="garage-resource-bar">
           <div class="resource-pill"><span>合金（金属）</span><strong id="garage-alloy-value">120</strong></div>
           <div class="resource-pill"><span id="garage-fuel-name">固态燃料块</span><strong id="garage-fuel-value">10</strong></div>
           <div class="resource-pill"><span>能量核心负载</span><strong id="garage-load-value">7.5 / 10.0 吨</strong></div>
+          <div class="resource-pill"><span>粘结细胞（生物培育）</span><strong id="garage-cells-value">0</strong></div>
         </div>
 
         <div class="garage-tabs" role="tablist">

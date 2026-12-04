@@ -142,6 +142,7 @@ async function buildVehicleCatalogModule() {
     '    unlockMode: row.unlockMode,',
     '    purchaseAlloyCost: row.purchaseAlloyCost,',
     '    rescueAchievementTarget: row.rescueAchievementTarget,',
+    '    bioCellCost: row.bioCellCost,',
     '    dimensions: {',
     '      width: row.dimensionWidth,',
     '      height: row.dimensionHeight,',

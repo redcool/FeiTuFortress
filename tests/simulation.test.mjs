@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { AudioSynthesizer } from '../src/audio/AudioSynthesizer.js';
 import { GameOrchestrator } from '../src/core/GameOrchestrator.js';
 import { ProgressStorage } from '../src/core/ProgressStorage.js';
 import { BattlefieldEffects } from '../src/render/BattlefieldEffects.js';
@@ -714,4 +715,67 @@ test('v0.1.1.1 关底 BOSS 硬度与二阶段校验：成型战车全力输出�
     bossEntity.hitPoints < bossEntity.maximumHitPoints * 0.75,
     '10 秒持续集火应对 BOSS 造成可观有效伤害，不能刮痧无感',
   );
+});
+
+test('v0.1.2.0 精英房残破战车缴获修复、生物细胞培育自愈与三总线混音设置', () => {
+  assert.equal(VEHICLE_CATALOG.length, 5, 'vehicles.csv 应编译出 5 款差异化 719 载具');
+
+  const orchestrator = new GameOrchestrator({
+    silentLogs: true,
+    gameMode: 'roguelite',
+    ignoreStorage: true,
+  });
+
+  // 1. 推进至精英赏金防线并清剿，验证缴获残破战车《719-劫掠重型炮艇车》与粘结细胞
+  orchestrator.transitionToNextRogueliteRoom({
+    routeId: 'elite_bunker',
+    templateId: 'elite_bunker',
+    titleZh: '精英赏金防线',
+    badgeZh: '高合金·精良+',
+    rewardFaction: 'iron_ram',
+    accentColor: '#b96cff',
+    alloyBonus: 44,
+    rarityShift: 1,
+  });
+  for (const enemy of orchestrator.missionState.enemies) {
+    enemy.destroyed = true;
+  }
+  orchestrator.stepSimulation(createDriveInput(), 0.02);
+  assert.ok(
+    orchestrator.runState.capturedWreckIds.includes('agency_wreck_juggernaut'),
+    '肃清精英赏金防线应缴获残破精英战车',
+  );
+
+  // 结算带回基地并补足合金修复残车
+  orchestrator.finishMission('victory');
+  orchestrator.baseGarageSystem.profile.alloy = 800;
+  const repairResult = orchestrator.repairWreckedVehicle('agency_wreck_juggernaut');
+  assert.equal(repairResult.repaired, true, '带回残车后消耗合金应成功修复入库');
+  assert.equal(orchestrator.baseGarageSystem.isVehicleOwned('agency_wreck_juggernaut'), true);
+
+  // 2. 集齐 6 枚粘结细胞培育唯一生物科技战车，并验证战中持续自动再生耐久与外挂装甲板
+  orchestrator.baseGarageSystem.profile.bioCells = 6;
+  const breedResult = orchestrator.breedBioVehicle('agency_bio_leviathan');
+  assert.equal(breedResult.bred, true, '消耗 6 枚粘结细胞与合金应培育出唯一生物战车');
+  orchestrator.resetMission('playing');
+  const bioVehicle = orchestrator.missionState.vehicle;
+  assert.equal(bioVehicle.profile.id, 'agency_bio_leviathan');
+  bioVehicle.hitPoints = 100;
+  bioVehicle.armorPlates = 20;
+  for (const enemy of orchestrator.missionState.enemies) {
+    enemy.destroyed = true;
+  }
+  for (let stepIndex = 0; stepIndex < 50; stepIndex += 1) {
+    orchestrator.stepSimulation(createDriveInput(), 0.02);
+  }
+  assert.ok(bioVehicle.hitPoints > 102, '生物战车在战中应持续自动再生车体耐久');
+  assert.ok(bioVehicle.armorPlates > 22, '生物战车在战中应持续自动再生外挂装甲板');
+
+  // 3. 验证 FTCommonTools/audio-mixer 三总线混音音量设置与静音切换
+  const audio = new AudioSynthesizer({ ignoreStorage: true });
+  const updated = audio.setVolumeSettings({ master: 0.6, music: 0.5, effects: 0.75 });
+  assert.equal(updated.master, 0.6);
+  assert.equal(updated.music, 0.5);
+  assert.equal(updated.effects, 0.75);
+  assert.equal(audio.toggleMute(), true);
 });

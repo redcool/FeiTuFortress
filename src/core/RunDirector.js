@@ -100,6 +100,8 @@ export class RunDirector {
       roomsClearedCount: 0,
       runAlloyEarned: 0,
       runFuelEarned: 0,
+      runBioCellsEarned: 0,
+      capturedWreckIds: [],
       runRescuedSurvivors: 0,
       roomHistory: ['outpost_symmetry'],
     };

@@ -44,7 +44,9 @@ export class BaseGarageSystem {
       primaryHeavySlot: 'cannon',
       missileAutoFire: false,
       ownedVehicleIds: ['agency_jeep_light', 'agency_armored_shield'],
+      discoveredWreckVehicleIds: [],
       rentedVehicleId: null,
+      bioCells: 0,
       totalRescuedSurvivors: 0,
       chaptersCleared: 0,
     };
@@ -76,7 +78,9 @@ export class BaseGarageSystem {
       primaryHeavySlot: this.profile.primaryHeavySlot,
       missileAutoFire: this.profile.missileAutoFire,
       ownedVehicleIds: this.profile.ownedVehicleIds.slice(),
+      discoveredWreckVehicleIds: (this.profile.discoveredWreckVehicleIds ?? []).slice(),
       rentedVehicleId: this.profile.rentedVehicleId,
+      bioCells: this.profile.bioCells ?? 0,
       totalRescuedSurvivors: this.profile.totalRescuedSurvivors,
       chaptersCleared: this.profile.chaptersCleared,
       bonuses,
@@ -333,10 +337,24 @@ export class BaseGarageSystem {
       : 0;
     const netAlloy = Math.max(0, grossAlloy - rentalTaxAlloy);
     const fuelEarned = Math.max(0, Math.floor(runRewards.fuelEarned ?? 0));
+    const bioCellsEarned = Math.max(0, Math.floor(runRewards.bioCellsEarned ?? 0));
+    const capturedWreckIds = Array.isArray(runRewards.capturedWreckIds)
+      ? runRewards.capturedWreckIds
+      : [];
 
     this.profile.alloy += netAlloy;
     this.profile.coreFuels[equippedCore.fuelId] =
       (this.profile.coreFuels[equippedCore.fuelId] ?? 0) + fuelEarned;
+    this.profile.bioCells = (this.profile.bioCells ?? 0) + bioCellsEarned;
+    this.profile.discoveredWreckVehicleIds = this.profile.discoveredWreckVehicleIds ?? [];
+    for (const wreckId of capturedWreckIds) {
+      if (
+        !this.profile.ownedVehicleIds.includes(wreckId) &&
+        !this.profile.discoveredWreckVehicleIds.includes(wreckId)
+      ) {
+        this.profile.discoveredWreckVehicleIds.push(wreckId);
+      }
+    }
     this.profile.totalRescuedSurvivors += Math.max(0, Math.floor(runRewards.rescuedCount ?? 0));
     if (runRewards.chapterCleared) {
       this.profile.chaptersCleared += 1;
@@ -349,6 +367,8 @@ export class BaseGarageSystem {
       rentalTaxAlloy,
       fuelNameZh: equippedCore.fuelNameZh,
       fuelEarned,
+      bioCellsEarned,
+      capturedWreckIds,
       newlyUnlockedVehicles,
     };
   }
@@ -429,14 +449,75 @@ export class BaseGarageSystem {
   }
 
   /**
-   * 获取全部载具的拥有、租用与成就解锁进度列表，供基地 UI 展示。
+   * 消耗合金修复从精英房缴获拖回的残破战车并永久入库。
+   * @param {string} vehicleId - 目标残破战车编号。
+   * @returns {{ repaired: boolean, reason: string }}
+   */
+  repairWreckedVehicle(vehicleId) {
+    const vehicle = findVehicleById(vehicleId);
+    if (!vehicle || vehicle.id !== vehicleId || vehicle.unlockMode !== 'wreck_salvage') {
+      return { repaired: false, reason: '非残破缴获型载具' };
+    }
+    if (this.isVehicleOwned(vehicleId)) {
+      return { repaired: false, reason: '该战车已修复入库' };
+    }
+    const discovered = (this.profile.discoveredWreckVehicleIds ?? []).includes(vehicleId);
+    if (!discovered) {
+      return { repaired: false, reason: '请先在精英赏金防线击破强敌缴获残车' };
+    }
+    const cost = vehicle.purchaseAlloyCost ?? 260;
+    if (this.profile.alloy < cost) {
+      return { repaired: false, reason: `合金不足（修复需 ${cost} 合金）` };
+    }
+    this.profile.alloy -= cost;
+    this.profile.ownedVehicleIds.push(vehicleId);
+    this.profile.discoveredWreckVehicleIds = this.profile.discoveredWreckVehicleIds.filter(
+      item => item !== vehicleId,
+    );
+    this.saveProfile();
+    return { repaired: true, reason: `已修复并入库【${vehicle.nameZh}】` };
+  }
+
+  /**
+   * 使用基础底盘 + 粘结细胞 + 合金培育唯一生物科技战车。
+   * @param {string} vehicleId - 生物科技战车编号。
+   * @returns {{ bred: boolean, reason: string }}
+   */
+  breedBioVehicle(vehicleId) {
+    const vehicle = findVehicleById(vehicleId);
+    if (!vehicle || vehicle.id !== vehicleId || vehicle.unlockMode !== 'bio_breed') {
+      return { bred: false, reason: '非生物细胞培育型载具' };
+    }
+    if (this.isVehicleOwned(vehicleId)) {
+      return { bred: false, reason: '唯一生物战车已培育入库' };
+    }
+    const alloyCost = vehicle.purchaseAlloyCost ?? 380;
+    const cellCost = vehicle.bioCellCost ?? 6;
+    if ((this.profile.bioCells ?? 0) < cellCost) {
+      return { bred: false, reason: `粘结细胞不足（需 ${cellCost} 个）` };
+    }
+    if (this.profile.alloy < alloyCost) {
+      return { bred: false, reason: `合金不足（需 ${alloyCost} 合金）` };
+    }
+    this.profile.alloy -= alloyCost;
+    this.profile.bioCells -= cellCost;
+    this.profile.ownedVehicleIds.push(vehicleId);
+    this.saveProfile();
+    return { bred: true, reason: `生物培育成功：【${vehicle.nameZh}】已苏醒！` };
+  }
+
+  /**
+   * 获取全部载具的拥有、租用、残破缴获、生物培育与成就解锁进度列表，供基地 UI 展示。
    * @returns {Array<Record<string, any>>}
    */
   listVehiclesForDisplay() {
+    const discoveredWrecks = this.profile.discoveredWreckVehicleIds ?? [];
     return VEHICLE_CATALOG.map(vehicle => ({
       ...vehicle,
       owned: this.isVehicleOwned(vehicle.id),
       rented: this.profile.rentedVehicleId === vehicle.id,
+      wreckDiscovered: discoveredWrecks.includes(vehicle.id),
+      bioCellsOwned: this.profile.bioCells ?? 0,
       rescueProgress: this.profile.totalRescuedSurvivors,
     }));
   }

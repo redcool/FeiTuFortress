@@ -127,6 +127,38 @@ export class GameOrchestrator {
   }
 
   /**
+   * 基地操作：消耗合金修复从精英房缴获的残破战车。
+   * @param {string} vehicleId - 残破战车编号。
+   * @returns {{ repaired: boolean, reason: string }}
+   */
+  repairWreckedVehicle(vehicleId) {
+    const result = this.baseGarageSystem.repairWreckedVehicle(vehicleId);
+    if (result.repaired) {
+      this.selectedVehicleId = vehicleId;
+      if (this.missionState.phase === 'ready') {
+        this.resetMission('ready');
+      }
+    }
+    return result;
+  }
+
+  /**
+   * 基地操作：消耗粘结细胞与合金培育唯一生物科技战车。
+   * @param {string} vehicleId - 生物科技战车编号。
+   * @returns {{ bred: boolean, reason: string }}
+   */
+  breedBioVehicle(vehicleId) {
+    const result = this.baseGarageSystem.breedBioVehicle(vehicleId);
+    if (result.bred) {
+      this.selectedVehicleId = vehicleId;
+      if (this.missionState.phase === 'ready') {
+        this.resetMission('ready');
+      }
+    }
+    return result;
+  }
+
+  /**
    * 从本地断点继续上一次未打完的 Roguelite 战局。
    * @returns {boolean} 是否成功恢复断点。
    */
@@ -471,7 +503,20 @@ export class GameOrchestrator {
     const resolveMovement = (positionX, positionZ, radius) =>
       this.battlefieldMap.resolveCircleMovement(this.missionState, positionX, positionZ, radius);
 
-    // 1. 实时同步能量核心负载并推进玩家载具驾驶移动
+    // 1. 实时同步能量核心负载并推进玩家载具驾驶移动（生物科技战车附带持续自愈再生）
+    if (this.missionState.vehicle.profile.id === 'agency_bio_leviathan') {
+      const bioVehicle = this.missionState.vehicle;
+      bioVehicle.hitPoints = Math.min(
+        bioVehicle.maximumHitPoints,
+        bioVehicle.hitPoints + 2.5 * clampedDeltaSeconds,
+      );
+      if ((bioVehicle.maximumArmorPlates ?? 0) > 0) {
+        bioVehicle.armorPlates = Math.min(
+          bioVehicle.maximumArmorPlates,
+          bioVehicle.armorPlates + 3.0 * clampedDeltaSeconds,
+        );
+      }
+    }
     this.syncVehicleLoadState();
     this.vehicleController.updateVehicle(
       this.missionState,
@@ -797,6 +842,20 @@ export class GameOrchestrator {
       );
     }
 
+    // 精英房肃清奖励：缴获残破精英战车《719-劫掠重型炮艇车》残骸并额外掉落 1 枚粘结细胞
+    if (role === 'elite') {
+      this.runState.runBioCellsEarned = (this.runState.runBioCellsEarned ?? 0) + 1;
+      const wreckId = 'agency_wreck_juggernaut';
+      if (
+        !this.baseGarageSystem.isVehicleOwned(wreckId) &&
+        !(this.baseGarageSystem.profile.discoveredWreckVehicleIds ?? []).includes(wreckId) &&
+        !(this.runState.capturedWreckIds ?? []).includes(wreckId)
+      ) {
+        this.runState.capturedWreckIds.push(wreckId);
+        this.setMissionBanner('缴获残破精英战车【719-劫掠重型炮艇车】！回基地消耗合金即可修复！', 3.4);
+      }
+    }
+
     // 顺手营救了本房幸存者或走高危精英路线可把地面 3 选 1 奖励提档！
     const rarityTier = Math.min(
       2,
@@ -964,10 +1023,14 @@ export class GameOrchestrator {
         const alloyScale = this.missionState.levelDefinition.alloyRewardScale ?? 1.0;
         this.runState.runAlloyEarned += Math.round(95 * alloyScale);
         this.runState.runFuelEarned += 8 + this.runState.chapterIndex * 3;
+        this.runState.runBioCellsEarned = (this.runState.runBioCellsEarned ?? 0) + 3;
       }
+      const rescueBioBonus = Math.floor((this.runState.runRescuedSurvivors ?? 0) / 3);
       this.lastRunSettlement = this.baseGarageSystem.commitRunRewards({
         alloyEarned: this.runState.runAlloyEarned,
         fuelEarned: this.runState.runFuelEarned,
+        bioCellsEarned: (this.runState.runBioCellsEarned ?? 0) + rescueBioBonus,
+        capturedWreckIds: this.runState.capturedWreckIds ?? [],
         rescuedCount: this.runState.runRescuedSurvivors,
         chapterCleared: outcome === 'victory',
       });

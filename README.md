@@ -70,21 +70,20 @@ node tools/package-web.mjs
 node tools/dev-server.mjs --open
 ```
 
-## 工程约定
+## 工程约定与上级纪律
 
-1. 所有数值只改 `data/*.csv`（关卡空间布局改 `data/levels.json`），改完执行 `node tools/build-data.mjs`。
-2. `src/generated/` 为生成产物，不要手工修改。
-3. 所有业务流程由 `src/core/GameOrchestrator.js` 集中调度，模块之间不随意互相调用。
-4. 命名禁止缩写，注释使用中文，说明“为什么这么做”。
-5. 删除文件移入 `.trash/`，临时脚本与日志放入 `tmp/`。
+1. 本项目隶属主工作目录 `openGamePrj`，由 Antigravity **`agent1`** 维护，完整纪律与跨项目路径约定详见 [AGENTS.md](./AGENTS.md)、`../SimpleFileBrain/docsRules/` 与 `../SimpleFileBrain/废土宇宙工程目录架构.txt`。
+2. 所有数值只改 `data/*.csv`（关卡与房间空间布局改 `data/room_templates.json` / `data/levels.json`），改完执行 `node tools/build-data.mjs`。
+3. `src/generated/` 与 `vendor/FTCommonTools/` 为自动生成/同步产物，不要手工修改（同步通用底座请运行 `node tools/sync-common-tools.mjs`）。
+4. 所有业务流程由 `src/core/GameOrchestrator.js` 集中调度，模块之间不随意互相调用；命名禁止缩写，注释使用中文说明“为什么”。
+5. 删除文件移入 `.trash/`，临时脚本、打包产物与日志放入 `tmp/`；本地 Synty `.glb` 仅存 `assets/models/`（受 `.gitignore` 严格隔离，严禁入库）。
 
 ## 当前版本
 
-版本 `0.1.1.0`（四大兵工流派 + 双系联动 + 4 大章 32 房战役 + 一键离线启动器）：
+版本 `0.1.2.0`（全五类战车获取闭环 + FTCommonTools 三总线混音 + BOSS 二阶段调优 + 相对路径规范）：
 - 已完成：
-  - **一键离线启动修复**：重写 `startGame.bat` 并新增零依赖本地服务器 `tools/dev-server.mjs`（无需联网或 `npx`，双击即自动选空闲端口并打开浏览器，完整支持 `.js`/`.glb`/`.bin`）。
-  - **四大兵工流派 20 张常规卡 + 4 张双系联动传奇卡**（`data/upgrades.csv` 共 24 卡）：火控派 / 爆破派 / 铁甲冲锋派 / 红披风支援派；路线闸门按派系加权掉落，救人/精英提档稀有度数值（标准 1.0x / 精良 1.25x / 传奇 1.55x）；任意两派叠满 2 层优先解锁双系传奇卡（《弹雨榴弹协同》《高空激光校射》《移动炮垒》《红披风护卫甲》）。
-  - **4 大战区 × 8 房完整战役（共 32 房）与断点续打**：青岩封锁线 → 白河断桥 → 平川地铁枢纽 → 长安钢铁外环，各有独立主题色、递增强度与专属关底 BOSS；每次进门自动写断点，支持刷新/重启后一键续打。
-  - **第 3 款战车与多元获取途径**：新增 `719-烈风冲撞突击车`，支持 **0 门槛租用（结算扣 35% 合金税）**、**320 合金买断** 与 **累计营救 12 名幸存者成就自动解锁**。
-  - **实机浏览器冒烟验证通过**：修复 `RoomVisualFactory.js` 模块路径 404 及右下角雷达与导弹按钮重叠问题，0 报错通过 15/15 核心逻辑单测与浏览器运行验收。
-- 待续（`0.1.2.0`）：精英残破战车缴获/自建/唯一生物细胞繁殖战车、接入 `FTCommonTools/anim-texture` VAT 单 DrawCall 角色动画、以及 Tauri 2 / Capacitor 跨端打包壳。
+  - **纪律与目录架构对齐**：新增 [AGENTS.md](./AGENTS.md)，升级 `tools/sync-common-tools.mjs` 通过相对路径调用 `../FTCommonTools/module-sync`，同步全部 9 个运行期模块。
+  - **接入 `FTCommonTools/audio-mixer` 三总线混音**：重构 `AudioSynthesizer.js` 为 `WebAudioMixer` 动态压限 + 带通白噪声/频率包络双层合成，并在暂停菜单新增主音量 / 背景音乐 / 战场音效三滑条（本地持久化）。
+  - **完整五类战车底盘获取途径（`data/vehicles.csv` 共 5 款战车）**：除初始 2 车与「租用/买断/救人成就」的烈风突击车外，新增**精英赏金房缴获残破战车回基地合金修复**（`719-劫掠重型炮艇车`）与**收集 6 枚粘结细胞培育唯一自愈生物战车**（`719-活体黏结生物战车`）。
+  - **BOSS 战硬度与二阶段调优（`v0.1.1.1` 合入）**：关底 BOSS 基础血量升至 `2200`（第 8 房 `2970 HP`）+ 两侧重炮塔存活 35% 联动重甲减伤 + 50% 血量二阶段 10 向环形弹幕，确保成型战车全力集火下稳健撑过 10 秒以上。
+- 待续（`0.1.3.0`）：复用 `FTCommonTools/anim-texture` 为奔跑幸存者与天启士兵接入单 DrawCall Synty 骨骼动画、从 `F:\Assets\Assets\audio` 提取轻量本地废土 BGM 与真实爆炸音效、以及 Tauri 2 / Capacitor 跨端打包壳。

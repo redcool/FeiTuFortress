@@ -52,6 +52,20 @@ export class HeadsUpDisplay {
       garageFuelName: document.getElementById('garage-fuel-name'),
       garageFuelValue: document.getElementById('garage-fuel-value'),
       garageLoadValue: document.getElementById('garage-load-value'),
+      garageCellsValue: document.getElementById('garage-cells-value'),
+      pauseAudioControls: document.getElementById('pause-audio-controls'),
+      sliderMaster: /** @type {HTMLInputElement | null} */ (
+        document.getElementById('slider-volume-master')
+      ),
+      sliderMusic: /** @type {HTMLInputElement | null} */ (
+        document.getElementById('slider-volume-music')
+      ),
+      sliderEffects: /** @type {HTMLInputElement | null} */ (
+        document.getElementById('slider-volume-effects')
+      ),
+      labelMaster: document.getElementById('label-volume-master'),
+      labelMusic: document.getElementById('label-volume-music'),
+      labelEffects: document.getElementById('label-volume-effects'),
       modeRogueliteButton: document.getElementById('button-mode-roguelite'),
       modeClassicButton: document.getElementById('button-mode-classic'),
       slotCannonButton: document.getElementById('button-slot-cannon'),
@@ -216,6 +230,38 @@ export class HeadsUpDisplay {
         this.handlers.onRestartMission?.();
       }
     });
+
+    const bindVolumeSlider = (sliderElement, labelElement, busKey) => {
+      sliderElement?.addEventListener('input', () => {
+        const percent = Number(sliderElement.value);
+        if (labelElement) {
+          labelElement.textContent = `${percent}%`;
+        }
+        this.handlers.onChangeAudioVolume?.({ [busKey]: percent / 100 });
+      });
+    };
+    bindVolumeSlider(this.elements.sliderMaster, this.elements.labelMaster, 'master');
+    bindVolumeSlider(this.elements.sliderMusic, this.elements.labelMusic, 'music');
+    bindVolumeSlider(this.elements.sliderEffects, this.elements.labelEffects, 'effects');
+  }
+
+  /**
+   * 同步三总线音量滑条显示值（与音频持久化设置保持一致）。
+   * @param {{ master: number, music: number, effects: number, muted: boolean }} settings - 当前音频设置。
+   * @returns {void}
+   */
+  syncAudioSettingsUi(settings) {
+    const applyOne = (slider, label, ratio) => {
+      const percent = Math.round(Math.max(0, Math.min(1, ratio)) * 100);
+      if (slider) slider.value = String(percent);
+      if (label) label.textContent = `${percent}%`;
+    };
+    applyOne(this.elements.sliderMaster, this.elements.labelMaster, settings.master);
+    applyOne(this.elements.sliderMusic, this.elements.labelMusic, settings.music);
+    applyOne(this.elements.sliderEffects, this.elements.labelEffects, settings.effects);
+    if (this.elements.muteButton) {
+      this.elements.muteButton.textContent = settings.muted ? '静音' : '音效开';
+    }
   }
 
   /**
@@ -445,15 +491,20 @@ export class HeadsUpDisplay {
       const preview = garageSnapshot.loadPreview;
       this.elements.garageLoadValue.textContent = `${preview.usedTons} / ${preview.capacityTons} 吨`;
     }
+    if (this.elements.garageCellsValue) {
+      this.elements.garageCellsValue.textContent = `${garageSnapshot.bioCells ?? 0}`;
+    }
 
     const signature = JSON.stringify({
       alloy: garageSnapshot.alloy,
+      bioCells: garageSnapshot.bioCells ?? 0,
       coreId: garageSnapshot.equippedCore.id,
       coreLevel: garageSnapshot.coreLevel,
       fuel: garageSnapshot.currentFuelCount,
       unlocked: garageSnapshot.unlockedCoreIds,
       upgrades: garageSnapshot.baseUpgradeLevels,
       ownedVehicles: garageSnapshot.ownedVehicleIds,
+      wrecks: garageSnapshot.discoveredWreckVehicleIds,
       rentedVehicle: garageSnapshot.rentedVehicleId,
       rescuedTotal: garageSnapshot.totalRescuedSurvivors,
       selectedVehicle: missionState.vehicle.profile.id,
@@ -463,7 +514,7 @@ export class HeadsUpDisplay {
     }
     this.renderedGarageSignature = signature;
 
-    // 刷新 719 战车底盘卡片（支持已拥有直选 / 0 门槛租用 / 合金购买 / 营救成就解锁进度）
+    // 刷新 719 战车底盘卡片（覆盖 5 类获取途径：初始 / 租用+买断+成就 / 精英残车缴获修复 / 生物细胞培育）
     if (this.elements.vehicleList && Array.isArray(garageSnapshot.vehicles)) {
       this.elements.vehicleList.innerHTML = '';
       for (const vehicle of garageSnapshot.vehicles) {
@@ -471,11 +522,20 @@ export class HeadsUpDisplay {
         card.className = `selector-card${missionState.vehicle.profile.id === vehicle.id ? ' selected' : ''}`;
         card.dataset.vehicleId = vehicle.id;
 
-        const statusLine = vehicle.owned
-          ? '状态：已入库（点击出击）'
-          : vehicle.rented
-            ? '状态：已租用（结算扣 35% 合金税）'
-            : `未解锁 · 救人成就 ${vehicle.rescueProgress}/${vehicle.rescueAchievementTarget}`;
+        let statusLine = '状态：已入库（点击出击）';
+        if (!vehicle.owned) {
+          if (vehicle.unlockMode === 'wreck_salvage') {
+            statusLine = vehicle.wreckDiscovered
+              ? `残车已拖回基地 · 需 ${vehicle.purchaseAlloyCost} 合金修复`
+              : '未发现 · 击破精英赏金防线可缴获残车';
+          } else if (vehicle.unlockMode === 'bio_breed') {
+            statusLine = `生物培育 · 粘结细胞 ${vehicle.bioCellsOwned}/${vehicle.bioCellCost} + ${vehicle.purchaseAlloyCost} 合金`;
+          } else if (vehicle.rented) {
+            statusLine = '状态：已租用（结算扣 35% 合金税）';
+          } else {
+            statusLine = `未解锁 · 救人成就 ${vehicle.rescueProgress}/${vehicle.rescueAchievementTarget}`;
+          }
+        }
 
         card.innerHTML = [
           `<span class="card-tag">${vehicle.roleTagZh}</span>`,
@@ -493,27 +553,56 @@ export class HeadsUpDisplay {
           actionRow.className = 'mode-switch-row';
           actionRow.style.marginTop = '8px';
 
-          const rentBtn = document.createElement('button');
-          rentBtn.type = 'button';
-          rentBtn.className = `level-pill${vehicle.rented ? ' selected' : ''}`;
-          rentBtn.textContent = vehicle.rented ? '租用出击中' : '0 门槛租用';
-          rentBtn.addEventListener('click', event => {
-            event.stopPropagation();
-            this.handlers.onRentVehicle?.(vehicle.id);
-          });
+          if (vehicle.unlockMode === 'wreck_salvage') {
+            const repairBtn = document.createElement('button');
+            repairBtn.type = 'button';
+            repairBtn.className = 'level-pill';
+            repairBtn.textContent = vehicle.wreckDiscovered
+              ? `修复残车 ${vehicle.purchaseAlloyCost} 合金`
+              : '待精英房缴获';
+            repairBtn.disabled =
+              !vehicle.wreckDiscovered || garageSnapshot.alloy < vehicle.purchaseAlloyCost;
+            repairBtn.addEventListener('click', event => {
+              event.stopPropagation();
+              this.handlers.onRepairWreckVehicle?.(vehicle.id);
+            });
+            actionRow.appendChild(repairBtn);
+          } else if (vehicle.unlockMode === 'bio_breed') {
+            const breedBtn = document.createElement('button');
+            breedBtn.type = 'button';
+            breedBtn.className = 'level-pill';
+            breedBtn.textContent = `培育（${vehicle.bioCellCost}细胞+${vehicle.purchaseAlloyCost}合）`;
+            breedBtn.disabled =
+              vehicle.bioCellsOwned < vehicle.bioCellCost ||
+              garageSnapshot.alloy < vehicle.purchaseAlloyCost;
+            breedBtn.addEventListener('click', event => {
+              event.stopPropagation();
+              this.handlers.onBreedBioVehicle?.(vehicle.id);
+            });
+            actionRow.appendChild(breedBtn);
+          } else {
+            const rentBtn = document.createElement('button');
+            rentBtn.type = 'button';
+            rentBtn.className = `level-pill${vehicle.rented ? ' selected' : ''}`;
+            rentBtn.textContent = vehicle.rented ? '租用出击中' : '0 门槛租用';
+            rentBtn.addEventListener('click', event => {
+              event.stopPropagation();
+              this.handlers.onRentVehicle?.(vehicle.id);
+            });
 
-          const buyBtn = document.createElement('button');
-          buyBtn.type = 'button';
-          buyBtn.className = 'level-pill';
-          buyBtn.textContent = `买断 ${vehicle.purchaseAlloyCost} 合金`;
-          buyBtn.disabled = garageSnapshot.alloy < vehicle.purchaseAlloyCost;
-          buyBtn.addEventListener('click', event => {
-            event.stopPropagation();
-            this.handlers.onPurchaseVehicle?.(vehicle.id);
-          });
+            const buyBtn = document.createElement('button');
+            buyBtn.type = 'button';
+            buyBtn.className = 'level-pill';
+            buyBtn.textContent = `买断 ${vehicle.purchaseAlloyCost} 合金`;
+            buyBtn.disabled = garageSnapshot.alloy < vehicle.purchaseAlloyCost;
+            buyBtn.addEventListener('click', event => {
+              event.stopPropagation();
+              this.handlers.onPurchaseVehicle?.(vehicle.id);
+            });
 
-          actionRow.appendChild(rentBtn);
-          actionRow.appendChild(buyBtn);
+            actionRow.appendChild(rentBtn);
+            actionRow.appendChild(buyBtn);
+          }
           card.appendChild(actionRow);
         }
 
@@ -746,6 +835,9 @@ export class HeadsUpDisplay {
 
     if (this.elements.setupSelectors) {
       this.elements.setupSelectors.hidden = !isReady;
+    }
+    if (this.elements.pauseAudioControls) {
+      this.elements.pauseAudioControls.hidden = !isPaused;
     }
     if (this.elements.summaryStats) {
       this.elements.summaryStats.hidden = isReady || isPaused;

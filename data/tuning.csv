@@ -1,7 +1,7 @@
 ﻿section,key,valueType,value,commentZh
 string,string,string,string,string
 #参数分组,参数键名,数值类型,参数数值,说明
-meta,version,string,0.1.1.1,数值表版本号
+meta,version,string,0.1.2.0,数值表版本号
 simulation,fixedStepSeconds,float32,0.0166667,模拟参数: fixedStepSeconds
 simulation,maximumFrameDeltaSeconds,float32,0.05,模拟参数: maximumFrameDeltaSeconds
 simulation,playerInvulnerabilitySeconds,float32,0.75,模拟参数: playerInvulnerabilitySeconds
